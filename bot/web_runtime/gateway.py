@@ -775,7 +775,7 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
 
     def _require_update_port(self, name: str) -> Callable[..., dict[str, Any]]:
         port = getattr(self._ports, name, None)
-        if not callable(port):
+        if os.environ.get("FOCUS_LOCAL_UPDATES_ONLY") == "1" or not callable(port):
             raise WebRuntimeError(
                 "当前 Focus 安装不支持浏览器更新。",
                 code="update_unavailable",

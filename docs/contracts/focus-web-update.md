@@ -162,3 +162,7 @@ The phone saves the request ID before preparation to correlate a lost reply with
 Changes to update-source behavior, status vocabulary, preflight boundaries, or the install
 transaction must update this contract, its Chinese canonical peer, the wire catalog and
 generated projection, Gateway, browser decoder/UI, and focused tests together.
+
+## Locally managed installation updates
+
+When the launch environment sets `FOCUS_LOCAL_UPDATES_ONLY=1`, the gateway rejects browser-managed server updates. The corresponding Web build uses `VITE_FOCUS_LOCAL_DELIVERY=1` to show local installation guidance and version information.

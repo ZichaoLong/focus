@@ -387,6 +387,7 @@ export default {
   composerSendShortcutButtonOnly: '仅点击发送按钮，Enter 换行',
   turnWindow: '近期轮次摘要',
   threadReadingLimit: '每个实例记住的最近线程数',
+  localPackageUpdates: '使用本地安装包更新 Focus。',
   serverUpdateTitle: 'Focus Web 服务端更新',
   turnWindowDescription: '选择打开线程时读取的轮次摘要数。正文独立分页。跟随最新时，页面会根据可见空白补读较早内容，也可以手动上翻。',
   activityFavicon: '标签页工作动画',

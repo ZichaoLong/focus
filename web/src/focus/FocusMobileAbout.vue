@@ -9,10 +9,11 @@ import { formatFileSize } from './fileDownload';
 import { focusWebEndpointPath } from './focusWire.generated';
 import type { FocusAndroidChannel, FocusUpdateTarget } from './types';
 
-const props = defineProps<{ check: (channel: FocusUpdateTarget) => Promise<FocusAndroidChannel>; instance: string }>();
+const props = defineProps<{ check: (channel: FocusUpdateTarget | 'bundled') => Promise<FocusAndroidChannel>; instance: string }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
 const installed = ref<{ version: string; version_code: number; sha256: string } | null>(null);
+const localDelivery = import.meta.env.VITE_FOCUS_LOCAL_DELIVERY === '1';
 const target = ref<FocusUpdateTarget>('main');
 const result = ref<FocusAndroidChannel | null>(null);
 const message = ref('');
@@ -39,7 +40,7 @@ async function check(): Promise<void> {
   phase.value = 'checking';
   result.value = null;
   message.value = '';
-  try { result.value = await props.check(target.value); }
+  try { result.value = await props.check(localDelivery ? 'bundled' : target.value); }
   catch (error) { message.value = String(error); }
   finally { phase.value = 'idle'; }
 }
@@ -100,7 +101,7 @@ async function download(save: boolean): Promise<void> {
 <template>
   <Dialog :open="true" :title="t('focus.mobileAbout')" :description="installed ? installed.version + ' · ' + instance : instance" @close="emit('close')">
     <div class="mobile-release">
-      <SegmentedControl :model-value="target" :options="[{ value: 'main', label: 'main' }, { value: 'stable', label: 'stable' }]"
+      <SegmentedControl v-if="!localDelivery" :model-value="target" :options="[{ value: 'main', label: 'main' }, { value: 'stable', label: 'stable' }]"
         :disabled="busy || !installed" @update:model-value="v => { if (!busy && installed && (v === 'main' || v === 'stable')) { target = v; result = null; message = ''; } }" />
       <Button :disabled="busy || !installed" @click="check">{{ t('focus.mobileCheck') }}</Button>
       <template v-if="result">

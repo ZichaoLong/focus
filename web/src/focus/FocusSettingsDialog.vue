@@ -27,6 +27,7 @@ import type {
   FocusUpdateStatus,
 } from './types';
 
+const localDelivery = import.meta.env.VITE_FOCUS_LOCAL_DELIVERY === '1';
 const props = defineProps<{
   open: boolean;
   dataRetention?: DataRetentionOwner;
@@ -227,7 +228,7 @@ function setComposerSendShortcut(value: string): void {
         :options="[
           { value: 'preferences', label: t('focus.runtime') },
           { value: 'archived', label: t('focus.archived') },
-          { value: 'updates', label: t('focus.updateTitle') },
+          { value: 'updates', label: t(localDelivery ? 'focus.about' : 'focus.updateTitle') },
           { value: 'danger', label: t('focus.dangerZone') },
         ]"
         size="sm"
@@ -427,7 +428,8 @@ function setComposerSendShortcut(value: string): void {
       </section>
 
       <section v-else-if="section === 'updates'" class="about-panel">
-        <div class="about-update-section">
+        <p v-if="localDelivery" class="settings-description">{{ t('focus.localPackageUpdates') }}</p>
+        <div v-else class="about-update-section">
           <div class="settings-label">{{ t('focus.serverUpdateTitle') }}</div>
           <div class="settings-description">{{ t('focus.updateDescription') }}</div>
           <div class="update-card">

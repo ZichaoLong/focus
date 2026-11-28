@@ -387,6 +387,7 @@ export default {
   composerSendShortcutButtonOnly: 'Send button only, Enter adds a line',
   turnWindow: 'Recent turn summaries',
   threadReadingLimit: 'Remember recent threads per instance',
+  localPackageUpdates: 'Update Focus using a local installation package.',
   serverUpdateTitle: 'Focus Web server update',
   turnWindowDescription: 'Choose how many turn summaries to read when opening a thread. Messages load separately. While following the latest messages, the page fills visible space with earlier content. You can also page back manually.',
   activityFavicon: 'Tab activity animation',

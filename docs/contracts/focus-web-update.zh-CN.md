@@ -131,3 +131,7 @@ journal 不授予 thread、writer、approval 或 recovery authority；
 
 更新来源、状态词汇、预检边界或安装事务变更时，必须同步更新本合同、英文 peer、
 wire catalog/generated projection、Gateway、browser decoder/UI 和 focused tests。
+
+## 本地安装器负责更新
+
+当启动环境设置 `FOCUS_LOCAL_UPDATES_ONLY=1` 时，Gateway 拒绝浏览器服务端更新操作。对应 Web 构建设置 `VITE_FOCUS_LOCAL_DELIVERY=1`，设置页显示本地安装包提示并保留版本信息。

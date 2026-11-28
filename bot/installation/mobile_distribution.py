@@ -67,7 +67,43 @@ class DistributionUnavailable(RuntimeError):
     pass
 
 
-def mobile_cache() -> MobileDistribution:
+def mobile_channels() -> tuple[str, ...]:
+    return ("bundled",) if os.environ.get("FOCUS_ANDROID_BUNDLE_DIR") else CHANNELS
+
+
+class BundledMobileDistribution:
+    """Serve the single APK installed alongside the runtime without a Git cache."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory
+
+    def release(self) -> AndroidRelease:
+        return AndroidRelease.parse((self.directory / "release.json").read_bytes())
+
+    def apk(self, digest: str) -> Path:
+        release = self.release()
+        if digest != release.sha256:
+            raise FileNotFoundError("Not the installed mobile package")
+        path = self.directory / (release.sha256 + ".apk")
+        if path.is_symlink() or path.stat().st_size != release.size:
+            raise ValueError("Installed mobile package size mismatch")
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError("Installed mobile package checksum mismatch")
+        return path
+
+    def check(self, channel: str) -> dict:
+        if channel != "bundled":
+            raise ValueError("Unknown Android source")
+        release = self.release()
+        self.apk(release.sha256)
+        return {"release": asdict(release), "checked_at": int(time.time()), "stale": False}
+
+
+def mobile_cache() -> MobileDistribution | BundledMobileDistribution:
+    directory = os.environ.get("FOCUS_ANDROID_BUNDLE_DIR")
+    if directory:
+        return BundledMobileDistribution(Path(directory))
     try:
         source = validate_source(os.environ.get("FOCUS_MOBILE_DIST_URL") or DEFAULT_MOBILE_DIST)
     except UpdateError as exc:

@@ -98,8 +98,10 @@ public final class MainActivity extends Activity {
         if (sites.length() > 0) {
             list.addView(ui.button("本机离线记录", false, () -> startActivityForResult(new Intent(this, RecordsActivity.class).putExtra("active",returnInstance),25)));
             ui.gap(list, 8);
-            list.addView(ui.button("服务端更新", false, () -> startActivityForResult(new Intent(this, ServerUpdatesActivity.class), 24)));
-            ui.gap(list, 12);
+            if (BuildOptions.SERVER_UPDATES) {
+                list.addView(ui.button("服务端更新", false, () -> startActivityForResult(new Intent(this, ServerUpdatesActivity.class), 24)));
+                ui.gap(list, 12);
+            }
         }
         if (sites.length() == 0) list.addView(ui.text("添加 Focus 的访问地址以开始使用。", 15, ui.muted, false));
         for (int i = 0; i < sites.length(); i++) {

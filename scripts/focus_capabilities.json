@@ -3752,6 +3752,10 @@
           "symbol": "MobileDistribution"
         },
         {
+          "path": "bot/installation/mobile_distribution.py",
+          "symbol": "BundledMobileDistribution"
+        },
+        {
           "path": "web/src/focus/httpResponseDecoder.ts",
           "symbol": "decodeFocusAndroidChannel"
         },
@@ -3777,6 +3781,7 @@
           "runner": "pytest",
           "targets": [
             "tests/test_mobile_distribution.py",
+            "tests/test_bundled_mobile_distribution.py",
             "tests/test_publish_android.py",
             "tests/web_runtime/test_mobile_distribution_gateway.py"
           ]

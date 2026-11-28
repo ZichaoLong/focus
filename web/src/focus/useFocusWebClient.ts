@@ -740,7 +740,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   }
 
   async function readUpdateStatus(options: { silent?: boolean } = {}): Promise<void> {
-    if (parked || updateLoading.value || navigation.isDisposed || authRequired.value || documentReloadRequired.value) return;
+    if (import.meta.env.VITE_FOCUS_LOCAL_DELIVERY === '1' || parked || updateLoading.value || navigation.isDisposed || authRequired.value || documentReloadRequired.value) return;
     updateLoading.value = true;
     try {
       const observed = await api.updateStatus();

@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -46,6 +47,9 @@ def webkit_dependency(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", type=Path, default=os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT"))
+    parser.add_argument("--application-id", default="org.focus.mobile", help="installed Android package ID")
+    parser.add_argument("--local-updates", action="store_true", help="use packages supplied by the local installation")
+    parser.add_argument("--version-code", type=int, help="optional independent APK version code")
     parser.add_argument("--unsigned", action="store_true", help="produce a zipaligned APK for release signing")
     parser.add_argument("--debug-ca", type=Path, help="extra PEM CA for an isolated development test APK only")
     parser.add_argument("--webkit-aar", type=Path, help="offline copy of the official AndroidX WebKit 1.12.1 AAR")
@@ -54,6 +58,12 @@ def main():
         parser.error("set ANDROID_HOME or pass --sdk")
     if args.webkit_aar and not args.webkit_aar.is_file():
         parser.error("--webkit-aar must name an existing offline AAR")
+    if not re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", args.application_id):
+        parser.error("invalid application ID")
+    if args.version_code is not None and not 1 <= args.version_code <= 2100000000:
+        parser.error("invalid version code")
+    if args.debug_ca and (args.local_updates or args.application_id != "org.focus.mobile"):
+        parser.error("debug CA uses its own development application ID")
     if args.debug_ca and args.unsigned:
         parser.error("test trust anchors are supported only for debug builds")
     tools = args.sdk.resolve() / "build-tools" / "35.0.0"
@@ -73,24 +83,33 @@ def main():
         manifest = ROOT / "AndroidManifest.xml"
         res = work / "res"
         shutil.copytree(ROOT / "res", res)
-        if args.debug_ca:
+        if args.debug_ca or args.local_updates or args.application_id != "org.focus.mobile" or args.version_code:
             document = xml.parse(manifest)
-            document.getroot().find("application").set("{http://schemas.android.com/apk/res/android}debuggable", "true")
-            # A distinct package keeps synthetic test data and trust out of the normal installation.
-            document.getroot().set("package", "org.focus.mobile.testca")
-            for activity in document.getroot().find("application"):
+            application = document.getroot().find("application")
+            application_id = "org.focus.mobile.testca" if args.debug_ca else args.application_id
+            document.getroot().set("package", application_id)
+            prefix = "{http://schemas.android.com/apk/res/android}"
+            if args.debug_ca:
+                application.set(prefix + "debuggable", "true")
+            if args.version_code:
+                document.getroot().set(prefix + "versionCode", str(args.version_code))
+            for activity in list(application):
+                if args.local_updates and activity.get(prefix + "name") == ".ServerUpdatesActivity":
+                    application.remove(activity)
+                    continue
                 if activity.tag not in ("activity", "service", "provider"):
                     continue
                 key = "{http://schemas.android.com/apk/res/android}name"
                 activity.set(key, "org.focus.mobile" + activity.get(key))
                 authority = "{http://schemas.android.com/apk/res/android}authorities"
                 if activity.get(authority):
-                    activity.set(authority, activity.get(authority).replace("org.focus.mobile.", "org.focus.mobile.testca."))
+                    activity.set(authority, activity.get(authority).replace("org.focus.mobile.", application_id + "."))
                 affinity = "{http://schemas.android.com/apk/res/android}taskAffinity"
                 if activity.get(affinity):
-                    activity.set(affinity, activity.get(affinity).replace("org.focus.mobile.", "org.focus.mobile.testca."))
+                    activity.set(affinity, activity.get(affinity).replace("org.focus.mobile.", application_id + "."))
             manifest = work / "AndroidManifest.xml"
             document.write(manifest, encoding="utf-8")
+        if args.debug_ca:
             (res / "raw").mkdir()
             shutil.copyfile(args.debug_ca, res / "raw" / "test_ca.pem")
             security = res / "xml/focus_network.xml"
@@ -106,10 +125,14 @@ def main():
             webkit = Path(dependency.extract("classes.jar", work / "webkit"))
             keep = Path(dependency.extract("proguard.txt", work / "webkit"))
             license_text = dependency.read("META-INF/androidx/webkit/webkit/LICENSE.txt")
+        options = work / "BuildOptions.java"
+        options.write_text("package org.focus.mobile; final class BuildOptions { "
+                           "static final boolean SERVER_UPDATES = "
+                           + ("false" if args.local_updates else "true") + "; }")
         run("javac", "-encoding", "UTF-8", "-source", "8", "-target", "8", "-bootclasspath",
             os.pathsep.join(map(str, (platform, tools / "core-lambda-stubs.jar"))),
             "-classpath", webkit,
-            "-d", classes, *sorted((ROOT / "src").rglob("*.java")))
+            "-d", classes, options, *sorted((ROOT / "src").rglob("*.java")))
         jar = work / "classes.jar"
         with zipfile.ZipFile(jar, "w") as archive:
             for cls in classes.rglob("*.class"):
@@ -119,14 +142,15 @@ def main():
             "--pg-conf", ROOT / "keep.pro", "--output", work, jar, webkit)
         conversation = work / "conversation"
         subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "run", "build", "--", "--mode", "android-conversation", "--outDir", str(conversation)],
-                       cwd=WEB, check=True)
+                       cwd=WEB, check=True, env={**os.environ, "VITE_FOCUS_LOCAL_DELIVERY": "1" if args.local_updates else "0"})
         if clean_source_revision() != source_id:
             source_id = "working-tree"
         with zipfile.ZipFile(apk, "a", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("assets/focus-source-revision.txt", source_id)
             archive.write(work / "classes.dex", "classes.dex")
             for asset in ("server-updates.html", "server-updates.js", "first-screen.js", "records.html", "records.js", "records-sql.json"):
-                archive.write(MANAGER_ASSETS / asset, "assets/" + asset)
+                if not (args.local_updates and asset.startswith("server-updates.")):
+                    archive.write(MANAGER_ASSETS / asset, "assets/" + asset)
             for asset in sorted(conversation.rglob("*")):
                 if asset.is_file():
                     archive.write(asset, "assets/conversation/" + asset.relative_to(conversation).as_posix())
