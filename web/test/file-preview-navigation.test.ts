@@ -1,7 +1,9 @@
 import { effectScope, nextTick } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { resolve, basename } from 'node:path';
-import { createFileDownload, type FileDownloadApi } from '../src/focus/fileDownload';
+import { createFileSaveTasks } from '../src/focus/fileSaveTasks';
+import { createFileDownload } from '../src/focus/fileDownload';
+import type { FileDownloadApi } from '../src/focus/fileTransfer';
 import { createFilePreview } from '../src/focus/filePreview';
 import { createFilePreviewNavigation } from '../src/focus/filePreviewNavigation';
 import { FocusApiError } from '../src/focus/types';
@@ -14,11 +16,10 @@ function setup() {
   const api = {
     fileInfo: vi.fn<FileDownloadApi['fileInfo']>(async (path, cwd) => ({ path: resolve(cwd || '/', path), name: basename(path), size: 20 })),
     fileContent: vi.fn<FileDownloadApi['fileContent']>(async path => new Response(`# ${path}`)),
-    fileDownloadUrl: vi.fn<FileDownloadApi['fileDownloadUrl']>(() => '/download'),
   };
   const scope = effectScope(); scopes.push(scope);
   const state = scope.run(() => {
-    const download = createFileDownload(api), preview = createFilePreview(api);
+    const download = createFileDownload(api, createFileSaveTasks(api)), preview = createFilePreview(api);
     return { download, preview, navigation: createFilePreviewNavigation(download, preview) };
   })!;
   async function open(path = '/work/docs/index.md') { await state.navigation.open(path, '/work'); await state.navigation.showPreview(); }

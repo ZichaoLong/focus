@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFileDownload, type FileDownloadApi } from '../src/focus/fileDownload';
-import { saveFileResponse } from '../src/focus/browserFileSave';
+import { createFileDownload } from '../src/focus/fileDownload';
+import type { FileDownloadApi } from '../src/focus/fileTransfer';
+import { createFileSaveTasks } from '../src/focus/fileSaveTasks';
 import { normalizeDownloadFilename } from '../src/focus/exportFilename';
 import { parseLocalFileHref } from '../src/lib/filePathLinks';
 import { FocusApiError } from '../src/focus/types';
@@ -9,176 +10,159 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function setup(picker = true) {
   const stream = { write: vi.fn(async (_value: Uint8Array) => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) };
-  const handle = { createWritable: vi.fn(async () => stream) };
+  const handle = { name: 'selected.txt', createWritable: vi.fn(async () => stream), isSameEntry: vi.fn(async () => false) };
   const showSaveFilePicker = vi.fn(async () => handle);
   vi.stubGlobal('window', { isSecureContext: true, ...(picker ? { showSaveFilePicker } : {}) });
-  const anchor = { href: '', download: '', target: '', rel: '', click: vi.fn(), remove: vi.fn() };
-  vi.stubGlobal('document', { createElement: () => anchor, body: { appendChild: vi.fn() } });
+  const anchor = vi.fn();
+  vi.stubGlobal('document', { createElement: anchor });
   const api = {
-    fileInfo: vi.fn<FileDownloadApi['fileInfo']>(async () => ({ path: '/work/report.txt', name: 'report.txt', size: 5 })),
-    fileContent: vi.fn<FileDownloadApi['fileContent']>(async () => new Response('hello')),
-    fileDownloadUrl: vi.fn<FileDownloadApi['fileDownloadUrl']>(() => '/download-url'),
+    fileInfo: vi.fn<FileDownloadApi['fileInfo']>(async path => ({ path: '/work/' + path, name: path, size: 9876 })),
+    fileContent: vi.fn<FileDownloadApi['fileContent']>(async () => new Response('hello', { headers: { 'Content-Length': '5' } })),
   };
-  return { stream, handle, showSaveFilePicker, anchor, api, state: createFileDownload(api) };
+  const saves = createFileSaveTasks(api);
+  return { stream, handle, showSaveFilePicker, anchor, api, saves, state: createFileDownload(api, saves) };
 }
 
-describe('single-file saving', () => {
-  it('inspects only on click, invokes picker before fetching and streams into the chosen file', async () => {
-    const { api, state, showSaveFilePicker, stream } = setup();
-    expect(api.fileInfo).not.toHaveBeenCalled();
-    await state.open('./report.txt', '/work');
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+
+describe('page-owned file saves', () => {
+  it('selects before fetching and reports completion only after final close, using the chosen name and transfer length', async () => {
+    const { api, state, saves, showSaveFilePicker, stream } = setup();
+    await state.open('report.txt', '/work');
     expect(api.fileContent).not.toHaveBeenCalled();
-    state.name.value = '自定文件.txt';
-    api.fileContent.mockImplementation(async () => {
-      expect(showSaveFilePicker).toHaveBeenCalledExactlyOnceWith({ suggestedName: '自定文件.txt' });
-      return new Response('hello');
-    });
-    await state.save();
+    state.name.value = '自定.txt';
+    const close = deferred<void>();
+    stream.close.mockReturnValueOnce(close.promise);
+    const saving = state.save();
+    expect(showSaveFilePicker).toHaveBeenCalledExactlyOnceWith({ suggestedName: '自定.txt' });
+    await vi.waitFor(() => expect(saves.tasks.value[0]?.phase).toBe('finishing'));
     expect(api.fileContent.mock.calls[0]?.[0]).toBe('/work/report.txt');
     expect(stream.write).toHaveBeenCalledExactlyOnceWith(new TextEncoder().encode('hello'));
-    expect(stream.close).toHaveBeenCalledOnce();
-    expect(state.statusKey.value).toBe('focus.fileSaved');
-    expect(state.opened.value).toBe(false);
-    expect(state.info.value).toBeNull();
-    expect(state.path.value).toBe('');
+    expect(state.opened.value && saves.active.value).toBe(true);
+    expect(saves.tasks.value[0]).toMatchObject({ filename: 'selected.txt', received: 5, total: 5 });
+    close.resolve(); await saving;
+    expect(saves.active.value || state.opened.value).toBe(false);
+    expect(saves.tasks.value[0]?.phase).toBe('saved');
   });
 
-  it('cancelling the picker does not fetch or start an alternative download', async () => {
-    const { state, api, showSaveFilePicker, anchor } = setup();
-    await state.open('/a', '');
-    showSaveFilePicker.mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'));
+  it.each(['AbortError', 'SecurityError', 'NotSupportedError'])('never hands off or reads after %s', async reason => {
+    const { api, anchor, state, showSaveFilePicker } = setup();
+    await state.open('report', '');
+    showSaveFilePicker.mockRejectedValueOnce(new DOMException('picker', reason));
     await state.save();
+    expect(state.nativePicker.value).toBe(reason === 'AbortError');
+    if (reason !== 'AbortError') await state.save();
     expect(api.fileContent).not.toHaveBeenCalled();
-    expect(anchor.click).not.toHaveBeenCalled();
-    expect(state.errorKey.value).toBe('');
-    expect(state.statusKey.value).toBe('');
+    expect(anchor).not.toHaveBeenCalled();
     expect(state.opened.value).toBe(true);
   });
 
-  it('exposes browser fallback and requires another click if native saving is denied', async () => {
-    const { state, api, showSaveFilePicker, anchor } = setup();
-    await state.open('/a', '');
-    showSaveFilePicker.mockRejectedValueOnce(new DOMException('not allowed', 'SecurityError'));
-    await state.save();
+  it('leaves metadata available when there is no destination picker', async () => {
+    const { state, api, anchor } = setup(false);
+    await state.open('report.txt', ''); await state.save();
     expect(state.nativePicker.value).toBe(false);
-    expect(anchor.click).not.toHaveBeenCalled();
-    await state.save();
-    expect(anchor.click).toHaveBeenCalledOnce();
+    expect(state.info.value?.name).toBe('report.txt');
     expect(api.fileContent).not.toHaveBeenCalled();
-    expect(state.statusKey.value).toBe('focus.fileDownloadHandedOff');
-    expect(state.opened.value).toBe(false);
+    expect(anchor).not.toHaveBeenCalled();
   });
 
-  it('rechecks a native browser download without buffering it in JavaScript', async () => {
-    const { state, api, anchor } = setup(false);
-    await state.open('report.txt', '/work');
-    state.name.value = 'final.txt';
-    await state.save();
-    expect(api.fileInfo.mock.calls[1]?.slice(0, 2)).toEqual(['/work/report.txt', '']);
-    expect(api.fileDownloadUrl).toHaveBeenCalledWith('/work/report.txt', 'final.txt');
-    expect(anchor.download).toBe('final.txt');
+  it('drops late metadata and picker results after closing the originating form', async () => {
+    const { state, api, saves, handle, showSaveFilePicker } = setup();
+    const meta = deferred<Awaited<ReturnType<FileDownloadApi['fileInfo']>>>();
+    api.fileInfo.mockReturnValueOnce(meta.promise);
+    const first = state.open('old', '');
+    await state.open('current', '');
+    meta.resolve({ path: '/old', name: 'old', size: 0 }); await first;
+    expect(state.info.value?.name).toBe('current');
+    const picker = deferred<typeof handle>();
+    showSaveFilePicker.mockReturnValueOnce(picker.promise);
+    const saving = state.save();
+    expect(saves.active.value).toBe(true);
+    state.close(); picker.resolve(handle); await saving;
     expect(api.fileContent).not.toHaveBeenCalled();
-    expect(state.statusKey.value).toBe('focus.fileDownloadHandedOff');
+    expect(saves.active.value).toBe(false);
   });
 
-  it('keeps file errors in the dialog without navigating or claiming success', async () => {
-    const { state, api, anchor } = setup(false);
-    await state.open('/a', '');
-    api.fileInfo.mockRejectedValue(new FocusApiError('missing', { status: 404, code: 'file_not_found' }));
-    await state.save();
-    expect(state.errorKey.value).toBe('focus.fileNotFound');
-    expect(anchor.click).not.toHaveBeenCalled();
-    expect(state.statusKey.value).toBe('');
-    expect(state.opened.value).toBe(true);
+  it('keeps reading after dismissal and never closes the next form', async () => {
+    const { state, api, saves, stream } = setup();
+    const content = deferred<Response>();
+    api.fileContent.mockReturnValueOnce(content.promise);
+    await state.open('first', '');
+    const saving = state.save();
+    await vi.waitFor(() => expect(api.fileContent).toHaveBeenCalledOnce());
+    state.close(); await state.open('next', '/elsewhere');
+    expect(api.fileContent.mock.calls[0]?.[1].aborted).toBe(false);
+    content.resolve(new Response('first')); await saving;
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(state.opened.value && state.info.value?.name).toBe('next');
+    expect(saves.tasks.value[0]?.phase).toBe('saved');
   });
 
-  it('ignores a late metadata response after another link is opened', async () => {
-    const { state, api } = setup();
-    let finish!: (value: Awaited<ReturnType<FileDownloadApi['fileInfo']>>) => void;
-    api.fileInfo.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-    const first = state.open('/old', '');
-    const firstSignal = api.fileInfo.mock.calls[0]?.[2];
-    await state.open('/new', '');
-    finish({ path: '/old', name: 'old', size: 99 });
+  it('serializes destination claims, rejects aliased handles, and cancels only the chosen job during a stalled read', async () => {
+    const { api, saves, stream, handle, showSaveFilePicker } = setup();
+    const readerCancelled = vi.fn();
+    api.fileContent.mockResolvedValueOnce(new Response(new ReadableStream({ cancel: readerCancelled })));
+    const first = saves.start('/one', 'one.txt');
+    await vi.waitFor(() => expect(handle.createWritable).toHaveBeenCalledOnce());
+    const alias = { ...handle, isSameEntry: vi.fn(async () => true) };
+    showSaveFilePicker.mockResolvedValueOnce(alias);
+    await expect(saves.start('/two', 'alias.txt')).rejects.toMatchObject({ key: 'focus.fileDestinationBusy' });
+    expect(api.fileContent).toHaveBeenCalledTimes(1);
+    const secondStream = { ...stream, abort: vi.fn(), close: vi.fn() };
+    showSaveFilePicker.mockResolvedValueOnce({ ...handle, createWritable: vi.fn(async () => secondStream) });
+    const next = deferred<Response>();
+    api.fileContent.mockReturnValueOnce(next.promise);
+    const second = saves.start('/two', 'two.txt');
+    await vi.waitFor(() => expect(saves.tasks.value.length).toBe(2));
+    saves.cancel(saves.tasks.value[0]!);
     await first;
-    expect(firstSignal?.aborted).toBe(true);
-    expect(state.info.value?.path).toBe('/work/report.txt');
-  });
-
-  it('ignores a picker result after the dialog is closed', async () => {
-    const { state, api, showSaveFilePicker, handle } = setup();
-    let finish!: (value: typeof handle) => void;
-    await state.open('/a', '');
-    showSaveFilePicker.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-    const saving = state.save();
-    state.close();
-    finish(handle);
-    await saving;
-    expect(api.fileContent).not.toHaveBeenCalled();
-    expect(state.opened.value).toBe(false);
-  });
-
-  it('aborts staged writes on failure, without falling back or reporting success', async () => {
-    const { state, stream, anchor } = setup();
-    await state.open('/a', '');
-    stream.write.mockRejectedValueOnce(new Error('disk full'));
-    await state.save();
+    expect(readerCancelled).toHaveBeenCalledOnce();
     expect(stream.abort).toHaveBeenCalledOnce();
-    expect(stream.close).not.toHaveBeenCalled();
-    expect(anchor.click).not.toHaveBeenCalled();
-    expect(state.errorKey.value).toBe('focus.fileDownloadFailed');
-    expect(state.statusKey.value).toBe('');
+    expect(saves.active.value).toBe(true);
+    next.resolve(new Response('two')); await second;
+    expect(secondStream.close).toHaveBeenCalledOnce();
+    expect(secondStream.abort).not.toHaveBeenCalled();
   });
 
-  it('cancels a pending transfer and discards partial writes', async () => {
-    const controller = new AbortController();
-    const { handle, stream } = setup();
-    stream.write.mockImplementationOnce(async () => { controller.abort(); });
-    await expect(saveFileResponse(handle as unknown as FileSystemFileHandle, new Response('hello'), controller.signal, () => {})).rejects.toThrow();
-    expect(stream.abort).toHaveBeenCalledOnce();
-    expect(stream.close).not.toHaveBeenCalled();
+  it.each([
+    ['read', 'focus.fileNotFound'], ['network', 'focus.fileSaveReadFailed'],
+    ['write', 'focus.fileSaveDiskFull'], ['denied', 'focus.fileSavePermission'],
+    ['close', 'focus.fileSaveCommitFailed'], ['length', 'focus.fileSaveIncomplete'],
+  ])('retains a retryable %s failure after dismissal; retry selects afresh', async (failure, key) => {
+    const { state, api, saves, stream, showSaveFilePicker } = setup();
+    if (failure === 'read') api.fileContent.mockRejectedValueOnce(new FocusApiError('missing', { status: 404, code: 'file_not_found' }));
+    if (failure === 'network') api.fileContent.mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('network')); } })));
+    if (failure === 'write') stream.write.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
+    if (failure === 'denied') stream.write.mockRejectedValueOnce(new DOMException('read only', 'NotAllowedError'));
+    if (failure === 'close') stream.close.mockRejectedValueOnce(new Error('commit failed'));
+    if (failure === 'length') api.fileContent.mockResolvedValueOnce(new Response('cut', { headers: { 'Content-Length': '8' } }));
+    await state.open('report', ''); await state.save(); state.close();
+    const failed = saves.tasks.value[0]!;
+    expect(failed.phase).toBe('failed');
+    expect(failed.errorKey).toBe(key);
+    if (failure !== 'read') expect(stream.abort).toHaveBeenCalledOnce();
+    showSaveFilePicker.mockRejectedValueOnce(new DOMException('cancel', 'AbortError'));
+    await saves.retry(failed); expect(saves.tasks.value).toEqual([failed]);
+    expect(api.fileContent).toHaveBeenCalledOnce();
+    await saves.retry(failed);
+    expect(showSaveFilePicker).toHaveBeenCalledTimes(3);
+    expect(api.fileContent).toHaveBeenCalledTimes(2);
+    expect(saves.tasks.value).toHaveLength(1);
+    expect(saves.tasks.value[0]?.phase).toBe('saved');
   });
 
-  it('waits for successful disk close before dismissing the dialog', async () => {
-    const { state, stream } = setup();
-    let finish!: () => void;
-    stream.close.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-    await state.open('/a', '');
-    const saving = state.save();
-    await vi.waitFor(() => expect(stream.close).toHaveBeenCalledOnce());
-    expect(state.opened.value).toBe(true);
-    expect(state.received.value).toBe(5);
-    expect(state.statusKey.value).toBe('');
-    finish();
-    await saving;
-    expect(state.opened.value).toBe(false);
-    expect(state.statusKey.value).toBe('focus.fileSaved');
-  });
-
-  it('keeps failed disk-close attempts open for retry', async () => {
-    const { state, stream } = setup();
-    stream.close.mockRejectedValueOnce(new Error('close failed'));
-    await state.open('/a', '');
-    await state.save();
-    expect(state.opened.value).toBe(true);
-    expect(state.info.value).not.toBeNull();
-    expect(state.statusKey.value).toBe('');
-    expect(state.errorKey.value).toBe('focus.fileDownloadFailed');
-  });
-
-  it('does not close a new file dialog when an older disk close resolves', async () => {
-    const { state, stream } = setup();
-    let finish!: () => void;
-    stream.close.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-    await state.open('/a', '');
-    const saving = state.save();
-    await vi.waitFor(() => expect(stream.close).toHaveBeenCalledOnce());
-    await state.open('/b', '');
-    finish();
-    await saving;
-    expect(state.opened.value).toBe(true);
-    expect(state.statusKey.value).toBe('');
-  });
+  it.each([{}, { 'Content-Length': '400', 'Content-Encoding': 'gzip' }, { 'Content-Length': '9007199254740999' }])(
+    'displays only accepted bytes when the response length is unknown or encoded', async headers => {
+      const { api, saves } = setup();
+      api.fileContent.mockResolvedValueOnce(new Response('hello', { headers: headers as HeadersInit }));
+      const task = await saves.start('/one', 'one');
+      expect(task).toMatchObject({ received: 5, total: null, phase: 'saved' });
+    },
+  );
 });
 
 describe('file references and names', () => {

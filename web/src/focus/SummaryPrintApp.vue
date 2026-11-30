@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { cancelMobileFile, hasMobileFeature, printMobileSummary, saveMobileFile } from '../lib/mobileHost';
+import { cancelMobileFile, hasMobileFeature, printMobileSummary, saveMobileFile, MobileFileBusy, type MobileFileDestination } from '../lib/mobileHost';
 import { chooseFileDestination, saveFileResponse, saveExportBlob } from './browserFileSave';
 import { suggestExportFilename } from './exportFilename';
 import { normalizeSummaryTitle, summaryDocumentBody } from './summaryDocumentTitle';
@@ -27,6 +27,7 @@ const ticket = ref<PdfPreview>();
 const canDownloadPdf = computed(() => Boolean(ticket.value) && (!props.preview || hasMobileFeature('save')));
 const saving = ref(false);
 const pdfMessage = ref('');
+const busyFilename = ref('');
 const progress = ref<PdfStatus>();
 const bytes = ref(0);
 const elapsed = ref(0);
@@ -75,16 +76,16 @@ async function savePdf(): Promise<void> {
   progress.value = undefined;
   const filename = jobName + '.pdf';
   const title = printedTitle.value, lang = locale.value;
-  let mobileFileOpen = false;
+  let mobileFile: MobileFileDestination | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   function discardFile(): void {
-    if (mobileFileOpen) { mobileFileOpen = false; cancelMobileFile(); }
+    if (mobileFile) cancelMobileFile(mobileFile);
   }
   job.signal.addEventListener('abort', discardFile, { once: true });
   try {
     const destination = await chooseFileDestination(filename, [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }]);
     if (!destination) return;
-    mobileFileOpen = destination.kind === 'mobile';
+    mobileFile = destination.kind === 'mobile' ? destination : null;
     job.signal.throwIfAborted();
     const started = Date.now();
     timer = setInterval(() => { elapsed.value = Math.floor((Date.now() - started) * 0.001); }, 1000);
@@ -99,16 +100,18 @@ async function savePdf(): Promise<void> {
     progress.value = result;
     pdfMessage.value = 'pdfDownloading';
     const received = (n: number) => { bytes.value = n; };
-    if (destination.kind === 'mobile') await saveMobileFile(response, job.signal, received);
+    if (destination.kind === 'mobile') await saveMobileFile(destination, response, job.signal, received);
     else if (destination.kind === 'file') await saveFileResponse(destination.handle, response, job.signal, received);
     else await saveExportBlob(destination, await response.blob(), filename, job.signal);
-    mobileFileOpen = false;
     pdfMessage.value = destination.kind === 'download' ? 'pdfDownloadStarted' : 'pdfSaved';
   } catch (error) {
     if (job.signal.aborted) return;
     if (error instanceof PdfRequestError) {
       pdfMessage.value = 'pdfError_' + error.reason;
       if (['render', 'expired', 'timeout'].includes(error.reason)) lastRequest = undefined;
+    } else if (error instanceof MobileFileBusy) {
+      busyFilename.value = error.filename;
+      pdfMessage.value = 'fileMobileBusy';
     } else pdfMessage.value = 'pdfSaveFailed';
   } finally {
     clearInterval(timer);
@@ -187,7 +190,7 @@ onUnmounted(() => {
         </button>
       </div>
       <p v-if="pdfMessage" class="summary-pdf-status" role="status">
-        {{ t('focus.' + pdfMessage, { done: progress?.done ?? 0, total: progress?.total ?? 0, kb: Math.round(bytes / 1024) }) }}
+        {{ t('focus.' + pdfMessage, { filename: busyFilename, done: progress?.done ?? 0, total: progress?.total ?? 0, kb: Math.round(bytes / 1024) }) }}
         <span v-if="saving">{{ t('focus.pdfElapsed', { seconds: elapsed }) }}</span>
         <span v-if="progress?.engine">{{ t('focus.pdfEngine_' + progress.engine) }}</span>
       </p>

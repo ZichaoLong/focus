@@ -1483,7 +1483,7 @@ onUnmounted(() => {
       :confirm="confirm"
       :notify="showTransientNotice"
     />
-    <FocusFileDownloadDialog ref="fileDownloadDialog" :api="client.api" />
+    <FocusFileDownloadDialog ref="fileDownloadDialog" :api="client.api" :saves="client.fileSaves" />
     <Teleport v-if="mobilePrintPreview" to="body">
       <div id="focus-mobile-print">
         <SummaryPrintApp :preview="mobilePrintPreview" @close="closeMobilePrintPreview" />

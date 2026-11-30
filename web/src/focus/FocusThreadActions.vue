@@ -79,7 +79,7 @@ function getThreadTitle(threadId: string): string {
 
 const actions = createFocusThreadActions({
   client: props.client, confirm: props.confirm, notify: props.notify,
-  translate: (key) => t(key), getThreadTitle, requestExportOptions,
+  translate: (key, values) => t(key, values ?? {}), getThreadTitle, requestExportOptions,
 });
 onBeforeUnmount(() => settle(null));
 defineExpose(actions);

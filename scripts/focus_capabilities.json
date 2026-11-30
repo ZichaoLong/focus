@@ -3238,6 +3238,14 @@
           "symbol": "chooseFileDestination"
         },
         {
+          "path": "web/src/focus/fileSaveTasks.ts",
+          "symbol": "createFileSaveTasks"
+        },
+        {
+          "path": "web/src/focus/fileDownload.ts",
+          "symbol": "createFileDownload"
+        },
+        {
           "path": "web/src/focus/filePreviewImage.ts",
           "symbol": "inspectPreviewImage"
         },
@@ -3347,7 +3355,10 @@
             "web/test/diagram-viewport.test.ts",
             "web/test/markdown-math-contract.test.ts",
             "web/test/focus-code-splitting.test.ts",
-            "web/test/static-compression.test.ts"
+            "web/test/static-compression.test.ts",
+            "web/test/focus_client/transport-projection.test.ts",
+            "web/test/focus_client/owners/use-focus-web-client.test.ts",
+            "web/test/focus-mobile-host.test.ts"
           ]
         }
       ],

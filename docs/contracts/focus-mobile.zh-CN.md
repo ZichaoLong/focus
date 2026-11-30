@@ -27,6 +27,7 @@ Focus 的 cookie、注册、可信代理证明和 mutation admission 继续遵�
 - `save` 使用 `prompt("focus/1/<ticket>/<op>", value)` 在两个引擎内等待系统选择或写入结果。
   `choose` 只接受文件名，系统选择目标。`write` 携带最多 24 KiB 原始字节的 Base64，逐块确认后发下一块。
   `finish` 从临时文件写入选定目标，`abort` 释放暂存。成功返回 `ok`，取消或失败使 Web 停止写入。
+  文档内每次只持有一个原生保存目标。关闭普通文件的保存表单或切换会话可以继续写入，写入期间另一次保存会提示当前文件名。
   正文由现有带会话的 Web 请求读取。普通 HTML 上传沿用系统文件选择器和原 Web 上传路径。
 - `print` 接收当前根文档带 ticket 的请求和至多 255 字符的任务名。Android 的 `ok` 表示系统已接收任务。系统限制、缺少服务和创建失败分别返回 `restricted`、`unavailable` 和 `error`。预览可在同一选区内提供服务器 PDF 下载，使用已有文件保存协议。[问答打印合同](focus-web-summary-print.zh-CN.md)
 - `navigation` 让已协商的顶层文档把用户实际点击的跨站 HTTPS 内容链接交给带 ticket 的 `external` 操作。壳复核地址、拒绝嵌入用户名密码，在原页面上方按需打开独立的网页容器，显示当前站点并提供交给浏览器的入口。外链页无 Focus 桥接、实例凭据和实例浏览数据。Android 使用单独进程与数据目录，ArkWeb 使用临时浏览上下文。系统返回一次关闭整次外链浏览。入口的跨站登录回跳仍在实例自己的 WebView 中进行，遵守该条目的 SSO 选择。

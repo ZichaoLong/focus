@@ -4,8 +4,8 @@ import { useI18n } from 'vue-i18n';
 import Dialog from '../components/ui/Dialog.vue';
 import Button from '../components/ui/Button.vue';
 import SegmentedControl from '../components/ui/SegmentedControl.vue';
-import { mobileApkRequest } from '../lib/mobileHost';
-import { formatFileSize } from './fileDownload';
+import { mobileApkRequest, MobileFileBusy, requireFreeMobileDestination } from '../lib/mobileHost';
+import { formatFileSize } from './fileTransfer';
 import { focusWebEndpointPath } from './focusWire.generated';
 import type { FocusAndroidChannel, FocusUpdateTarget } from './types';
 
@@ -59,6 +59,7 @@ async function download(save: boolean): Promise<void> {
   message.value = '';
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
+    if (save) requireFreeMobileDestination();
     const response = await fetch(focusWebEndpointPath('mobile_android_apk', { digest: release.sha256 }), {
       credentials: 'same-origin', redirect: 'error', signal: controller.signal,
     });
@@ -87,8 +88,9 @@ async function download(save: boolean): Promise<void> {
     const reply = mobileApkRequest(save ? 'save' : 'finish');
     partialApk = false;
     if (save && reply === 'ok') message.value = t('focus.mobileSaved');
-  } catch (error) { message.value = String(error); }
-  finally {
+  } catch (error) {
+    message.value = error instanceof MobileFileBusy ? t('focus.fileMobileBusy', { filename: error.filename }) : String(error);
+  } finally {
     discardPartialApk();
     await reader?.cancel().catch(() => {});
     reader?.releaseLock();

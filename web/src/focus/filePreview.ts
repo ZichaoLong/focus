@@ -1,7 +1,6 @@
 /** On-demand, bounded file reads. See the single-file download/preview contract. */
 import { ref, shallowRef } from 'vue';
-import type { FileDownloadApi } from './fileDownload';
-import { fileDownloadErrorKey } from './fileDownload';
+import { fileDownloadErrorKey, type FileDownloadApi } from './fileTransfer';
 import type { FocusFileInfo } from './types';
 import { inspectPreviewImage } from './filePreviewImage';
 import { inspectPreviewSvg } from './filePreviewSvg';

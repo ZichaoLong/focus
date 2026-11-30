@@ -144,14 +144,38 @@ export interface MobileFileDestination {
   filename: string;
 }
 
-export function chooseMobileFile(filename: string): MobileFileDestination | null {
-  if (requestFile('choose', filename) !== 'ok') return null;
-  return { kind: 'mobile', filename };
+let activeFile: MobileFileDestination | null = null;
+
+export class MobileFileBusy extends Error {
+  constructor(readonly filename: string) { super(filename); }
 }
 
-export async function saveMobileFile(response: Response, signal?: AbortSignal, progress?: (bytes: number) => void): Promise<void> {
+export function requireFreeMobileDestination(): void {
+  if (activeFile) throw new MobileFileBusy(activeFile.filename);
+}
+
+export function chooseMobileFile(filename: string): MobileFileDestination | null {
+  requireFreeMobileDestination();
+  if (requestFile('choose', filename) !== 'ok') return null;
+  activeFile = { kind: 'mobile', filename };
+  return activeFile;
+}
+
+function writeToMobileDestination(destination: MobileFileDestination, operation: 'write' | 'finish', value = ''): void {
+  if (activeFile !== destination) throw new Error('File destination expired.');
+  if (requestFile(operation, value) !== 'ok') throw new Error('File write failed.');
+}
+
+export async function saveMobileFile(
+  destination: MobileFileDestination, response: Response, signal?: AbortSignal,
+  progress?: (bytes: number) => void, finishing?: () => void,
+): Promise<void> {
+  if (activeFile !== destination) throw new Error('File destination expired.');
   const reader = response.body?.getReader();
+  const stopReading = () => { void reader?.cancel().catch(() => {}); };
+  signal?.addEventListener('abort', stopReading, { once: true });
   let received = 0;
+  let lastPaint = performance.now();
   try {
     if (!reader) throw new Error('Missing file content.');
     for (;;) {
@@ -161,26 +185,40 @@ export async function saveMobileFile(response: Response, signal?: AbortSignal, p
       for (let start = 0; start < result.value.length; start += 24576) {
         signal?.throwIfAborted();
         const chunk = result.value.subarray(start, start + 24576);
-        if (requestFile('write', btoa(String.fromCharCode(...chunk))) !== 'ok') throw new Error('File write failed.');
+        writeToMobileDestination(destination, 'write', btoa(String.fromCharCode(...chunk)));
         received += chunk.length;
         progress?.(received);
+        if (progress && performance.now() - lastPaint >= 100) {
+          await new Promise(resolve => setTimeout(resolve, 16));
+          lastPaint = performance.now();
+        }
       }
     }
     signal?.throwIfAborted();
-    if (requestFile('finish') !== 'ok') throw new Error('File save failed.');
-  } catch (error) {
-    cancelMobileFile();
-    throw error;
+    if (finishing) {
+      finishing();
+      await new Promise(resolve => setTimeout(resolve, 16));
+      signal?.throwIfAborted();
+    }
+    writeToMobileDestination(destination, 'finish');
+    activeFile = null;
   } finally {
+    signal?.removeEventListener('abort', stopReading);
+    cancelMobileFile(destination);
     await reader?.cancel().catch(() => {});
     reader?.releaseLock();
   }
 }
 
-export function cancelMobileFile(): void { requestFile('abort'); }
+export function cancelMobileFile(destination: MobileFileDestination): void {
+  if (activeFile !== destination) return;
+  activeFile = null;
+  try { requestFile('abort'); } catch { /* A replaced document has already lost its destination. */ }
+}
 
 export function mobileApkRequest(action: 'info' | 'begin' | 'write' | 'finish' | 'save' | 'abort', value = ''): string {
   if (!host || !hasMobileFeature('android-update')) throw new Error('Android installer unavailable');
+  if (action === 'save') requireFreeMobileDestination();
   const reply = window.prompt('focus/1/' + host.ticket + '/apk-' + action, value);
   if (reply === null || reply.startsWith('error')) throw new Error(reply?.slice(6) || 'Android installer unavailable');
   return reply;
