@@ -1,7 +1,7 @@
 // Runs only in the site's own management document. No chat bootstrap, writer hint or socket.
 import { FOCUS_WEB_ENDPOINTS, type FocusWebEndpointName } from './focusWire.generated';
 import {
-  decodeFocusDocumentRegistration, decodeFocusUpdateInstallation, decodeFocusUpdatePreparation,
+  decodeFocusDocumentRegistration, decodeFocusGatewayErrorBody, decodeFocusUpdateInstallation, decodeFocusUpdatePreparation,
   decodeFocusUpdateStatus, type FocusHttpDecoder,
 } from './httpResponseDecoder';
 
@@ -19,9 +19,14 @@ async function request<T>(name: FocusWebEndpointName, decode: FocusHttpDecoder<T
   if (response.status === 404) throw Object.assign(new Error('此服务端未提供批量管理，请在实例设置中查看服务端更新'), { needsEntry: true });
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
+    const code = decodeFocusGatewayErrorBody(detail)?.error.code;
     const error = new Error(String(detail?.error?.message || `HTTP ${response.status}`).slice(0, 300));
     throw Object.assign(error, {
-      rejected: ['update_unavailable', 'invalid_update_preparation'].includes(detail?.error?.code),
+      rejected: name === 'update_prepare_latest' && (
+        (response.status === 409 && code === 'update_rejected')
+        || (response.status === 400 && code === 'invalid_update_preparation')
+        || (response.status === 503 && code === 'update_unavailable')
+      ),
       scopeChanged: detail?.error?.code === 'record_scope_changed',
     });
   }

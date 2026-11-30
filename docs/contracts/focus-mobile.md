@@ -63,7 +63,9 @@ Manage instances → Server updates opens a bundled local dashboard. Each reques
 
 Check and prepare all reads installation IDs from every entry. Check and prepare selected reads only entries marked for checking, including entries that have never been checked or whose last check failed. Both actions group aliases by installation ID and query the selected channel once per selected installation. The update checkboxes on ready installations are independent of the check selection. On confirmation, the app submits the exact ready operation IDs for the installations marked for update in sequence.
 
-An unavailable installation retains its record and other installations can proceed. Submitted work continues on the server when the app leaves the foreground or exits. Reopening only verifies recorded operations. Unsubmitted work needs fresh confirmation. Removing an entry or changing its address clears its local record. [Server update contract](./focus-web-update.md#updates-across-installations)
+A failed row offers Retry check for that installation on the selected channel. Other installations keep their selections and ready results. Each entry retains the target, reason and available operation ID of its latest failure. A new preparation saves its request ID separately. Reopening offline displays the saved failure as a previous record. Removing an entry or changing its address clears the record.
+
+On reopening or resuming, the app reads the current operation for entries with records. View status also reads an individual entry. When another client starts the current operation, the app displays its ID, state and error and polls while it is active. Confirming installation requires verifying the selected target and exact ready ID through the preparation endpoint. Submitted work continues on the server after the app leaves the foreground or exits. Unsubmitted installations require fresh confirmation. [Server update contract](./focus-web-update.md#updates-across-installations)
 
 ## Usage and verification
 

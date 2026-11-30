@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+from bot.web_runtime.update_controller import FocusUpdateError
 from tests.web_runtime.gateway_harness import WebGatewayHarness
 
 
@@ -32,3 +33,8 @@ class BatchUpdateGatewayTests(WebGatewayHarness):
             self.assertEqual(response.status, 200)
         read.assert_called_once_with()
         prepare.assert_called_once_with("a" * 32, "installed", "", "b" * 32)
+
+        prepare.side_effect = FocusUpdateError("查询 main 失败")
+        async with self.session.post(base + "prepare-latest", json=body, headers=headers) as response:
+            self.assertEqual(response.status, 409)
+            self.assertEqual((await response.json())["error"], {"code": "update_rejected", "message": "查询 main 失败"})
