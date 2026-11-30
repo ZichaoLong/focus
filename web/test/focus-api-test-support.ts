@@ -1,3 +1,4 @@
+import type { FocusUpdateStatus } from '../src/focus/types';
 import { afterEach, beforeEach, vi } from 'vitest';
 
 function memoryStorage(): Storage {
@@ -9,6 +10,40 @@ function memoryStorage(): Storage {
     key(index: number) { return [...values.keys()].at(index) ?? null; },
     removeItem(key: string) { values.delete(key); },
     setItem(key: string, value: string) { values.set(key, value); },
+  };
+}
+
+export function updateStatus(
+  state: FocusUpdateStatus['state'],
+  target: FocusUpdateStatus['target'] = state === 'idle' ? '' : 'main',
+): FocusUpdateStatus {
+  const operationId = state === 'idle' ? '' : 'b'.repeat(32);
+  return {
+    source: { url: 'https://example.com/focus.git', branch: 'main' },
+    operation_source: target === 'main'
+      ? { url: 'https://example.com/focus.git', branch: 'main' }
+      : null,
+    operation_id: operationId,
+    target,
+    state,
+    requested_commit: '',
+    resolved_commit: '',
+    message: state === 'checking' ? 'Preparing source and dependencies' : '',
+    error: '',
+    preflight: {},
+    updated_at: 1,
+    restart_required: state === 'applying',
+    installation_started: false,
+    phase: state === 'idle'
+      ? 'idle'
+      : state === 'checking'
+        ? 'starting'
+        : state === 'applying'
+          ? 'apply_validate'
+          : state,
+    phase_started_at: 1,
+    last_progress_at: 1,
+    progress: null,
   };
 }
 

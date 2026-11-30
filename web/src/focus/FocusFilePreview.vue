@@ -12,8 +12,7 @@ import FocusJsonNode from './FocusJsonNode.vue';
 import FocusPdfPreview from './FocusPdfPreview.vue';
 import FocusCodePreview from './FocusCodePreview.vue';
 import { copyTextToClipboard } from '../lib/clipboard';
-import { canChooseFileDestination } from './browserFileSave';
-import { formatFileSize } from './fileDownload';
+import { formatFileSize } from './fileTransfer';
 import { filePreviewKind, filePreviewLimit, type FilePreviewState } from './filePreview';
 import { findPreviewHeading } from './filePreviewAnchor';
 import { restoreFilePreviewScroll, type FilePreviewViewState } from './filePreviewViewState';
@@ -42,7 +41,7 @@ const filenameParts = computed(() => {
   const split = characters.length - Math.min(8, Math.ceil(characters.length / 2));
   return [characters.slice(0, split).join(''), characters.slice(split).join('')];
 });
-const saveLabel = computed(() => t(canChooseFileDestination() ? 'focus.fileSaveAs' : 'focus.fileDownloadAction'));
+const saveLabel = computed(() => t('focus.fileSaveAs'));
 const limit = computed(() => filePreviewLimit(filePreviewKind(props.preview.file.value?.name ?? '') ?? 'text'));
 const hasSource = computed(() => content.value && !['image', 'pdf'].includes(content.value.kind));
 const canRender = computed(() => content.value && (content.value.renderMarkdown || content.value.kind === 'html'

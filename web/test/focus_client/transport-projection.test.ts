@@ -1,3 +1,4 @@
+import { updateStatus } from '../focus-api-test-support';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatTurn } from '../../src/types';
 import type { FocusThreadSnapshot } from '../../src/focus/types';
@@ -31,6 +32,53 @@ describe('Focus Web client', () => {
     expect(api.interruptCalls).toEqual([]);
     expect(api.unknownResolutionCalls).toEqual([]);
     client.dispose();
+  });
+
+  it('applies an authentication failure immediately and defers document recovery while the save picker is open', async () => {
+    const reload = vi.fn();
+    let cancelPicker!: (reason: Error) => void;
+    const picker = new Promise<never>((_, reject) => { cancelPicker = reject; });
+    vi.stubGlobal('window', { isSecureContext: true, showSaveFilePicker: () => picker, location: { href: 'https://focus.test/', reload } });
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+    const api = new FakeApi();
+    const client = useFocusWebClient(api);
+    await client.load();
+    const saving = client.fileSaves.start('/file', 'file');
+    api.operatorStatusError = new FocusApiError('expired', { status: 401, code: 'unauthorized' });
+    await client.refreshOperatorStatus();
+    expect(client.authRequired.value).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+    cancelPicker(new DOMException('cancelled', 'AbortError'));
+    await saving;
+    expect(reload).toHaveBeenCalledOnce();
+    client.dispose();
+  });
+
+  it.each(['success', 'new-process'])('defers the %s update reload through destination selection and disk commit', async reason => {
+    const reload = vi.fn();
+    let choose!: (handle: FileSystemFileHandle) => void, commit!: () => void;
+    const picker = new Promise<FileSystemFileHandle>(resolve => { choose = resolve; });
+    const close = new Promise<void>(resolve => { commit = resolve; });
+    vi.stubGlobal('window', { isSecureContext: true, showSaveFilePicker: () => picker, location: { href: 'https://focus.test/', reload } });
+    const api = Object.assign(new FakeApi(), { updateStatus: vi.fn(async () => updateStatus('idle')) });
+    const client = useFocusWebClient(api);
+    try {
+      await client.load();
+      const save = client.fileSaves.start('/file', 'file');
+      api.updateStatus.mockResolvedValueOnce(updateStatus('applying'));
+      await client.refreshUpdateStatus();
+      if (reason === 'success') api.updateStatus.mockResolvedValueOnce(updateStatus('succeeded'));
+      else api.updateStatus.mockRejectedValueOnce(new FocusApiError('restarted', { status: 401, code: 'unauthorized' }));
+      await client.refreshUpdateStatus();
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(reload).not.toHaveBeenCalled();
+      choose({ name: 'file', createWritable: async () => ({ write: async () => {}, close: () => close }) } as unknown as FileSystemFileHandle);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.fileSaves.tasks.value[0]?.phase).toBe('finishing');
+      expect(reload).not.toHaveBeenCalled();
+      commit(); await save;
+      expect(reload).toHaveBeenCalledOnce();
+    } finally { client.dispose(); }
   });
 
   it('retries the initial network read when the entry becomes reachable', async () => {

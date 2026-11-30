@@ -32,6 +32,7 @@ import {
   createFocusNavigationProfile,
 } from './focusNavigationProfile';
 import { createWebNextTurnSettings } from './client-state/web-next-turn-settings';
+import { createFileSaveTasks } from './fileSaveTasks';
 import { createDataRetention } from './client-state/data-retention';
 import { createBrowserTurnWindow } from './client-state/browser-turn-window';
 import { createThreadInspection } from './client-state/thread-inspection';
@@ -72,6 +73,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   const operatorStatusFreshness = ref<FocusOperatorStatusFreshness>('loading');
   const operatorStatusStale = computed(() => operatorStatusFreshness.value === 'stale');
   const dataRetention = createDataRetention(api);
+  const fileSaves = createFileSaveTasks(api);
   let records: ReturnType<typeof installMobileRecords> | undefined;
   const initialized = ref(false);
   const loading = ref(false);
@@ -612,11 +614,32 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       && !Object.keys(pendingApprovalActions.value).length && !Object.keys(pendingQuestionActions.value).length
       && !backendReset.executing.value && !backendReset.outcomeUnknown.value && !updateBusy.value && !updateOperationActive.value;
   }
-  if (hasMobileFeature('resume')) window.__focusCanRebuild = canRebuildPage;
+  const canReloadDocument = () => !fileSaves.active.value && canRebuildPage();
+  if (hasMobileFeature('resume')) window.__focusCanRebuild = canReloadDocument;
+
+  let updateReloadPending = false;
+  function resumeUpdateReload(): void {
+    if (!updateReloadPending || parked || navigation.isDisposed || fileSaves.active.value) return;
+    updateReloadPending = false;
+    reloadDocument();
+  }
+  function scheduleUpdateReload(delay: number): void {
+    if (updateReloadTimer !== null || updateReloadPending) return;
+    updateReloadTimer = setTimeout(() => {
+      updateReloadTimer = null;
+      updateReloadPending = true;
+      resumeUpdateReload();
+    }, delay);
+  }
+  const stopSaveWatch = watch(fileSaves.active, active => {
+    if (active) return;
+    if (updateReloadPending) resumeUpdateReload();
+    else recoverDocumentIfIdle();
+  });
 
   function recoverDocumentIfIdle(): void {
     clearTimeout(accessReloadTimer);
-    if (!recoverablePage || !meta.value || !canRebuildPage()) return;
+    if (!recoverablePage || !meta.value || !canReloadDocument()) return;
     const delay = documentReloadDelay();
     if (delay === null) return;
     if (delay > 0) {
@@ -746,12 +769,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       const observed = await api.updateStatus();
       if (navigation.isDisposed) return;
       installUpdateStatus(observed);
-      if (observed.state === 'succeeded' && updateApplyStarted.value && updateReloadTimer === null) {
-        updateReloadTimer = setTimeout(() => {
-          updateReloadTimer = null;
-          if (!parked) window.location.reload();
-        }, 1200);
-      }
+      if (observed.state === 'succeeded' && updateApplyStarted.value) scheduleUpdateReload(1200);
       scheduleUpdatePoll();
     } catch (error) {
       if (navigation.isDisposed) return;
@@ -766,12 +784,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
         const knownNewProcess = error instanceof FocusApiError
           && (isFocusSessionRejection(error) || error.code === 'document_unregistered' || error.code === 'document_replaced');
         if (knownNewProcess) {
-          if (updateReloadTimer === null) {
-            updateReloadTimer = setTimeout(() => {
-              updateReloadTimer = null;
-              if (!parked) window.location.reload();
-            }, 300);
-          }
+          scheduleUpdateReload(300);
         } else if (elapsed < UPDATE_RECONNECT_TIMEOUT_MS) {
           scheduleUpdatePoll();
         } else {
@@ -1080,7 +1093,8 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   let initialReadFailed = false;
   function wakeDocument(): void {
     if (parked || typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    if (recoverablePage) recoverDocumentIfIdle();
+    if (updateReloadPending) resumeUpdateReload();
+    else if (recoverablePage) recoverDocumentIfIdle();
     else if (initialReadFailed && !loading.value) void load();
   }
   function rememberForegroundThread(): void {
@@ -1198,8 +1212,10 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   function dispose(): void {
     records?.dispose();
     stopThreadCheckpoint();
+    stopSaveWatch();
+    fileSaves.dispose();
     if (window.__focusSetTabActive === setTabActive) delete window.__focusSetTabActive;
-    if (window.__focusCanRebuild === canRebuildPage) delete window.__focusCanRebuild;
+    if (window.__focusCanRebuild === canReloadDocument) delete window.__focusCanRebuild;
     clearTimeout(accessReloadTimer);
     clearTimeout(initialRetry);
     window.removeEventListener?.('online', wakeDocument);
@@ -1236,6 +1252,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
 
   return {
     api,
+    fileSaves,
     meta,
     operatorStatus,
     operatorStatusFreshness,

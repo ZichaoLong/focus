@@ -15,8 +15,7 @@ or archive creation. File previews read the same file endpoint only after an exp
   count. It checks metadata/open permission without reading the content. Relative paths require an
   absolute cwd; `~` expands against the service account.
 - `GET /api/files/download?path=...&filename=...` accepts an absolute path; optional filename only
-  suggests the client save name. No browser document or writer authority is required, allowing native
-  browser downloads with session cookies and no token in the URL. Both endpoints use existing Host,
+  suggests the client save name. The page reads through its instance session cookie, without writer authority or a URL token. Both endpoints use existing Host,
   session and trusted-proxy audience admission, do not renew the session, and do not call app-server
   or RuntimeLoop.
 - Queries reject unknown/duplicate fields, empty paths and NUL. Missing, unreadable, nonregular or
@@ -41,28 +40,14 @@ later conversation changes cannot redirect the download.
 Local image references also become explicit file download links, without fetching or embedding the
 image. Consumers without a file-action callback keep their existing unavailable notice.
 
-Opening a link loads metadata only. The dialog shows server path, size, editable save name, actual
-normalized filename, and either Save As or Download according to browser capabilities. Closing it
-cancels requests and writes owned by the page.
+Opening a file link loads its metadata. The dialog shows the server path, size, editable save name and normalized filename. Supported files have a separate Preview action.
 
-- Native saving shares `browserFileSave.ts`, invoking `showSaveFilePicker` within the confirmation
-  gesture before content fetching. Cancellation ends the attempt. SecurityError/NotSupportedError
-  switches to explicit browser-download instructions and requires another click; no silent fallback.
-- Native saving writes response chunks with progress in received bytes. Only successful writing and
-  closing reports completion. Cancellation/failure attempts to abort staged writes, never starts an
-  alternative download, and never deletes the chosen file. The picker may already have created an
-  empty file.
-- Without the picker, Download rechecks availability then hands off to native browser download
-  management without a full Blob. Location follows browser settings. Focus reports only the handoff;
-  progress/cancellation subsequently belong to the browser. Errors after the precheck are handled by
-  the browser in a separate tab, preserving the conversation.
-- Successful native writing/closing or browser handoff automatically dismisses the download dialog
-  and displays a brief status notice; handoff does not claim completion. Failure or user cancellation
-  keeps the dialog available for retry. Downloads started from a preview return to that preview on
-  completion or dismissal, preserving its content and scroll position without fetching it again.
-- Paths, handles and download state are not persisted. No content prefetch or automatic preview occurs.
-  Save names use portable characters and a UTF-8 byte budget while preserving the extension. The server
-  file is never renamed or changed.
+- Save As invokes the system destination picker in the confirmation gesture. Only after a destination is accepted does the page fetch content from the current instance at the resolved absolute path. Cancelling the picker, a missing picker or a denied call starts no content request. Unavailable direct saving has an explicit explanation. Ordinary file links never hand off to browser download management.
+- Once a destination is selected, Hide, backdrop, close, Escape and mobile Back dismiss the form. A form opened over a preview returns to the same contents and scroll position. Opening other files, switching conversations in the same document or switching browser tabs keeps the transfer alive. Completion dismisses only its originating form.
+- A compact File saves control opens a list of files and bytes written. An unencoded response with a trustworthy length also provides a total and percentage. The metadata size belongs to inspection time. End of stream shows Finishing save. Successful destination close or native commit reports completion.
+- Each transfer has its own Cancel save action. Cancellation and failures attempt to discard staged writes. The picker may already have created an empty file, and a failed final copy can leave partial contents. A failed entry remains available for dismissal or retry. Retrying selects a destination again and reads the current file from the start.
+- Desktop writes can run concurrently to distinct destinations. The page compares actual file handles to exclude concurrent writes to the same file. On mobile, ordinary files, Markdown/JSONL exports and server PDFs share a single native destination. A conflicting request names the file already saving. Other previews remain available.
+- Deferrable automatic document reloads wait for selection and all writes to settle. A manual refresh, tab closure or renderer reclamation interrupts the task. File contents, paths, handles and tasks do not persist across documents. Save names use portable characters and a UTF-8 byte budget while preserving the extension.
 
 Existing Markdown/JSONL exports share only the picker selection policy, retaining complete Blob,
 naming, independent document title, cancellation and fallback behavior under the
@@ -170,9 +155,9 @@ Only the latest 20 steps are retained; nothing is persisted or written to browse
   released through their existing lifetimes rather than accumulating background previews.
 - Close preview and the information form's close button end the entire trail; opening another file
   from the conversation starts a new trail. A download form over the active preview adds no step, and
-  cancellation/completion still returns to that preview. Toolbar information popovers and Mermaid
+  dismissal or completion returns to that preview. Toolbar information popovers and Mermaid
   viewers remain independently dismissible layers rather than file-navigation entries.
-- Repeated Back, opening a new file or closing cancels superseded reads; late metadata or contents
+- Repeated Back, opening a new file or closing cancels superseded metadata or preview reads; late metadata or contents
   cannot reopen stale targets. With the negotiated mobile `navigation` feature, system Back dismisses
   the top popover, diagram or download form, then reuses previous-file navigation. The first file closes
   to the conversation. Browser history remains untouched. Ordinary browser Back/Forward and gestures use browser defaults.

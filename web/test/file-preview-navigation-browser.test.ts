@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import type { ServerResponse } from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -9,8 +11,12 @@ import { meta, registration } from './focus-api-test-support';
 const csp = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:";
 const cacheDir = mkdtempSync(join(tmpdir(), 'focus-preview-navigation-'));
 let server: ViteDevServer, browser: Browser, url: string;
+let streamSave: ((res: ServerResponse) => void) | undefined;
 beforeAll(async () => {
-  server = await createServer({ cacheDir, logLevel: 'error', optimizeDeps: { noDiscovery: true, include: ['vue', 'vue-i18n', 'mermaid'] }, server: { host: '127.0.0.1', port: 0 } });
+  server = await createServer({ cacheDir, logLevel: 'error', plugins: [{
+    name: 'test-file-save-stream',
+    configureServer(vite) { vite.middlewares.use('/test-save-stream', (_req, res, next) => streamSave ? streamSave(res) : next()); },
+  }], optimizeDeps: { noDiscovery: true, include: ['vue', 'vue-i18n', 'mermaid'] }, server: { host: '127.0.0.1', port: 0 } });
   await server.listen();
   const address = server.httpServer!.address();
   if (!address || typeof address === 'string') throw new Error('Missing address');
@@ -82,7 +88,7 @@ it('consumes one mobile Back per preview layer and opens activated HTTPS links o
     await page.locator('.file-preview-filename').click();
     expect(await systemBack()).toBe(true);
     expect(await page.locator('.file-preview-filename').getAttribute('aria-expanded')).toBe('false');
-    await page.getByRole('button', { name: /^(Save as…|Download)$/ }).click();
+    await page.getByRole('button', { name: 'Save as…' }).click();
     await page.locator('.file-download-form').waitFor();
     expect(await systemBack()).toBe(true);
     await page.locator('.pdf-text-layer span').first().waitFor();
@@ -135,7 +141,7 @@ it.each([1280, 1920])('maximizes the preview trail while preserving reading stat
     await page.getByRole('button', { name: 'Maximize preview', exact: true }).click();
 
     // A download form stays compact; its X returns to the same maximized preview.
-    await page.getByRole('button', { name: /^(Save as…|Download)$/ }).click();
+    await page.getByRole('button', { name: 'Save as…' }).click();
     expect((await dialog.boundingBox())!.width).toBeLessThan(500);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Restore preview size', exact: true }).waitFor();
@@ -250,3 +256,62 @@ it('releases a PDF worker on Back and closes the full trail with X before openin
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 45_000);
+
+it('finishes a slow save after dismissing the form, reading another file and switching tabs', async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const body = Buffer.alloc(128 * 1024);
+  for (let i = 0; i < body.length; i++) body[i] = i % 251;
+  let finish!: () => void;
+  const tail = new Promise<void>(resolve => { finish = resolve; });
+  streamSave = async res => {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length });
+    res.write(body.subarray(0, 65536));
+    await tail;
+    res.end(body.subarray(65536));
+  };
+  try {
+    const { errors } = await setup(page);
+    // Stand in for the desktop picker only. Chromium stages, commits and reads
+    // back the actual FileSystemFileHandle using its origin-private filesystem.
+    await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', {
+      value: async () => (await navigator.storage.getDirectory()).getFileHandle('accepted.md', { create: true }),
+    }));
+    await page.route('**/api/files/download?*', route => {
+      if (new URL(route.request().url()).searchParams.get('path')?.endsWith('catalog.md')) {
+        return route.continue({ url: new URL('/test-save-stream', url).href });
+      }
+      return route.fallback();
+    });
+    const scroller = page.locator('.file-preview-markdown');
+    await scroller.evaluate(el => { el.scrollTop = 405; });
+    await page.getByRole('button', { name: 'Save as…', exact: true }).click();
+    await page.locator('.file-download-form').getByRole('button', { name: 'Save as…' }).click();
+    await page.getByText('Written 64.0 KiB of 128.0 KiB (50%)', { exact: true }).waitFor();
+    await page.locator('.ui-dialog__overlay').click({ position: { x: 3, y: 3 } });
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(405);
+    await link(page, 'Open chapter').click();
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByRole('heading', { name: 'Chapter', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Saving accepted.md' }).click();
+    const list = page.getByRole('dialog', { name: 'File saves', exact: true });
+    await list.getByText('accepted.md', { exact: true }).waitFor();
+    await list.getByRole('button', { name: 'Cancel save' }).waitFor();
+    await page.keyboard.press('Escape');
+    expect(await list.count()).toBe(0);
+    const other = await context.newPage();
+    await other.bringToFront();
+    finish();
+    await page.getByRole('button', { name: 'Saved accepted.md' }).waitFor();
+    await page.bringToFront();
+    expect(await page.getByRole('heading', { name: 'Chapter', exact: true }).isVisible()).toBe(true);
+    const digest = await page.evaluate(async () => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle('accepted.md');
+      const file = await handle.getFile();
+      const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      return { size: file.size, hash: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('') };
+    });
+    expect(digest).toEqual({ size: body.length, hash: createHash('sha256').update(body).digest('hex') });
+    expect(errors).toEqual([]);
+  } finally { finish(); streamSave = undefined; await context.close(); }
+}, 60_000);

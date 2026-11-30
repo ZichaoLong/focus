@@ -157,6 +157,8 @@ The phone uses a separate lightweight document at each authorized origin. `GET /
 
 The phone saves the request ID before preparation to correlate a lost reply with the journal. The updater generates the independent operation ID. Applying requires the exact ready ID selected and confirmed by the user and uses the existing machine-wide idle and shutdown transaction. Each origin enforces its own session, origin, document and mutation CSRF checks. Reconnecting or resuming only reads the journal.
 
+On a structured `409 update_rejected` preparation response, the phone retains the reason and reads the current installation record. A matching request ID associates the operation with that request. If target discovery failed before creating an operation, the previous operation remains available and the user can retry. A lost connection or a text-only error from an older management document leaves the request ID available for reconciliation. An explicit retry reads the current operation before submitting its ID in a new preparation request.
+
 ## 5. Maintenance closure
 
 Changes to update-source behavior, status vocabulary, preflight boundaries, or the install

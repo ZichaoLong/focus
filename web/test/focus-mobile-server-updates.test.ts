@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { registration } from './focus-api-test-support';
 
 const assets = new URL('../../mobile/harmony/entry/src/main/resources/rawfile/', import.meta.url);
 const entries = ['A', 'Alias', 'C', 'Current', 'Offline'].map((name,i) => ({ name, id: 'site-' + i }));
@@ -17,7 +18,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await browser?.close(); });
 
-async function openManager(page: Page, respond: (call: BatchCall) => unknown) {
+async function openManager(page: Page, respond: (call: BatchCall) => unknown, sites = entries) {
   await page.route('http://manager.test/**', route => {
     const name = new URL(route.request().url()).pathname.slice(1);
     return route.fulfill({contentType:name.endsWith('.js') ? 'text/javascript' : 'text/html',
@@ -36,7 +37,7 @@ async function openManager(page: Page, respond: (call: BatchCall) => unknown) {
       }
       return '';
     };
-  },{entries});
+  },{entries:sites});
   await page.goto('http://manager.test/server-updates.html');
 }
 
@@ -138,3 +139,196 @@ it('checks only the marked entries on a first check and after a partial failure'
     expect(await checkSelected()).toEqual(['site-0 status','site-1 status','site-0 prepare main']);
   } finally { await page.close(); }
 });
+
+const card = (page: Page, name: string) => page.locator('.card').filter({has:page.getByRole('heading',{name,exact:true})});
+const revision = '2'.repeat(40);
+function setOperation(value: ReturnType<typeof snapshot>, state: string, id: string, error = '') {
+  Object.assign(value.operation, {state, phase:state === 'checking' ? 'source_clone' : state, operation_id:id, target:'main', requested_commit:revision,
+    resolved_commit:state === 'ready' ? revision : '', message:'', error});
+}
+const prepared = (value: ReturnType<typeof snapshot>) => ({data:{...value, outcome:'prepared',target:'main',revision,version:''}});
+
+it('retains a failed clone offline and retries just that installation and its aliases', async () => {
+  const page = await browser.newPage();
+  const a = snapshot('a'), c = snapshot('c');
+  const calls: BatchCall[] = [];
+  const error = 'git clone: command failed (exit 128); check host network, credentials and toolchain';
+  let offline = false, attempts = 0;
+  try {
+    await openManager(page, call => {
+      calls.push(call);
+      const value = call.site === 'site-2' ? c : a;
+      if (call.action === 'status') return offline && value === a ? {error:'入口暂不可达'} : {data:value};
+      if (call.action === 'apply') { value.operation.state = 'succeeded'; return {data:value}; }
+      if (value === a) attempts++;
+      value.request_id = call.body.request_id!;
+      setOperation(value, value === a && attempts === 1 ? 'checking' : 'ready',
+        value === c ? 'c'.repeat(32) : attempts === 1 ? 'a'.repeat(32) : 'b'.repeat(32));
+      return prepared(value);
+    },entries.slice(0,3));
+    await page.locator('#check').click();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    setOperation(a,'failed','a'.repeat(32),error);
+    await page.reload();
+    const aliases = card(page,'A、Alias');
+    await expect.poll(() => aliases.getByText(error,{exact:true}).count()).toBe(1);
+    await page.locator('#apply').click();
+    await expect.poll(() => card(page,'C').getByText('更新成功',{exact:true}).count()).toBe(1);
+    expect(calls.filter(call => call.action === 'apply').map(call => call.site)).toEqual(['site-2']);
+
+    offline = true;
+    await page.reload();
+    const first = card(page,'A');
+    await expect.poll(() => first.getByText('入口暂不可达',{exact:true}).count()).toBe(1);
+    expect(await first.textContent()).toContain('上次记录');
+    expect(await first.textContent()).toContain(error);
+    expect(await first.textContent()).toContain('a'.repeat(32));
+    offline = false;
+    const before = calls.length;
+    await first.getByRole('button',{name:'重新检查',exact:true}).click();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    const writes = calls.slice(before).filter(call => call.action !== 'status');
+    expect(writes.map(call => [call.site,call.action,call.body.previous_operation_id])).toEqual([['site-0','prepare','a'.repeat(32)]]);
+    expect((await page.locator('#apply').textContent())).toContain('1 套安装');
+  } finally { await page.close(); }
+},15000);
+
+it('observes current server operations independently of local confirmation and supports a first status-only read', async () => {
+  const page = await browser.newPage();
+  const a = snapshot('a'), c = snapshot('c');
+  const old = 'a'.repeat(32), current = 'd'.repeat(32);
+  setOperation(a,'checking',current);
+  setOperation(c,'ready','e'.repeat(32));
+  const calls: BatchCall[] = [];
+  try {
+    await openManager(page, call => {
+      calls.push(call);
+      if (call.action === 'prepare') return prepared(c);
+      return {data:call.site === 'site-0' ? a : c};
+    },[entries[0]!,entries[2]!]);
+    await page.evaluate(({old,install}) => localStorage.setItem('batch',JSON.stringify({
+      channel:'installed',records:{'site-0':{install,op:old,sent:true}},
+    })),{old,install:a.installation_id});
+    await page.clock.install();
+    await page.reload();
+    const row = card(page,'A');
+    await expect.poll(() => row.getByText('正在准备',{exact:true}).count()).toBe(1);
+    expect(await row.textContent()).toContain(current);
+    expect(calls.map(call => call.site)).toEqual(['site-0']);
+    setOperation(a,'failed',current,'external preparation failed');
+    await page.clock.fastForward(6000);
+    await expect.poll(() => row.getByText('external preparation failed',{exact:true}).count()).toBe(1);
+    await card(page,'C').getByRole('button',{name:'查看状态',exact:true}).click();
+    await expect.poll(() => card(page,'C').getByText('已有准备，检查后可确认').count()).toBe(1);
+    expect(await page.locator('#apply').isDisabled()).toBe(true);
+    setOperation(a,'ready',old);
+    await page.reload();
+    await expect.poll(() => row.getByText('服务端仍为已就绪，请重新检查后确认').count()).toBe(1);
+    expect(await page.locator('#apply').isDisabled()).toBe(true);
+    expect(calls.every(call => call.action === 'status')).toBe(true);
+    await card(page,'C').getByRole('button',{name:'核对更新目标',exact:true}).click();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    const writes = calls.filter(call => call.action !== 'status');
+    expect(writes.map(call => [call.site,call.action,call.body.previous_operation_id])).toEqual([['site-2','prepare','e'.repeat(32)]]);
+  } finally { await page.close(); }
+},12000);
+
+it('recovers an unanswered legacy request by ID on a status read, even after its polling window', async () => {
+  const page = await browser.newPage();
+  const value = snapshot('a'), request = 'c'.repeat(32);
+  value.request_id = request;
+  setOperation(value,'ready','d'.repeat(32));
+  const actions: string[] = [];
+  try {
+    await openManager(page, call => { actions.push(call.action); return {data:value}; },entries.slice(0,1));
+    await page.evaluate(({install,request}) => localStorage.setItem('batch',JSON.stringify({records:{
+      'site-0':{install,op:'',request,until:1,sent:false},
+    }})),{install:value.installation_id,request});
+    await page.reload();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    expect(await card(page,'A').textContent()).toContain('d'.repeat(32));
+    expect(actions).toEqual(['status']);
+  } finally { await page.close(); }
+});
+
+it('keeps a first check error across a cold opening before an installation ID is known', async () => {
+  const page = await browser.newPage();
+  const error = '首次读取安装状态失败';
+  const value = snapshot('a');
+  let reachable = false;
+  try {
+    await openManager(page, ({action}) => {
+      expect(action).toBe('status');
+      return reachable ? {data:value} : {error};
+    },entries.slice(0,1));
+    await page.locator('#check').click();
+    await expect.poll(() => card(page,'A').getByRole('button',{name:'重新检查'}).count()).toBe(1);
+    reachable = true;
+    await page.reload();
+    await expect.poll(() => card(page,'A').getByText(error,{exact:true}).count()).toBe(1);
+    expect(await card(page,'A').getByRole('button',{name:'重新检查'}).count()).toBe(1);
+    expect(await page.locator('#apply').isDisabled()).toBe(true);
+  } finally { await page.close(); }
+});
+
+it('follows an admitted request when the agent reports a refusal but the journal matches', async () => {
+  const page = await browser.newPage();
+  const value = snapshot('a'), calls: string[] = [];
+  try {
+    await openManager(page, ({action,body}) => {
+      calls.push(action);
+      if (action === 'status') return {data:value};
+      value.request_id = body.request_id!;
+      setOperation(value,'ready','f'.repeat(32));
+      return {error:'无法返回准备结果',rejected:true};
+    },entries.slice(0,1));
+    await page.locator('#check').click();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    expect(calls).toEqual(['status','prepare','status']);
+    expect(await card(page,'A').textContent()).toContain('f'.repeat(32));
+    await page.reload();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    expect(calls).toEqual(['status','prepare','status','status']);
+  } finally { await page.close(); }
+});
+
+it.each([false,true])('retains a rejected discovery across reload and retry (legacy agent %s)', async legacy => {
+  const page = await browser.newPage();
+  const value = snapshot('a');
+  const error = '查询 main: command failed';
+  const calls: string[] = [];
+  let recovered = false;
+  const agent = {focusUpdateReply:'',focusUpdateAgent:(_id:string,_action:string,_body:object) => false};
+  try {
+    vi.stubGlobal('window',agent);
+    vi.stubGlobal('fetch',async (path:string) => path === '/api/client/register' ? Response.json(registration())
+      : Response.json({error:{code:'update_rejected',message:error}},{status:409}));
+    vi.resetModules();
+    await import('../src/focus/mobileUpdateAgent');
+    await openManager(page, async ({action,body}) => {
+      calls.push(action);
+      if (action === 'status') return {data:value};
+      if (recovered) {
+        value.request_id = body.request_id!;
+        setOperation(value,'ready','b'.repeat(32));
+        return prepared(value);
+      }
+      if (legacy) return {error,rejected:false};
+      agent.focusUpdateAgent('probe','prepare',body);
+      await vi.waitFor(() => expect(agent.focusUpdateReply).not.toBe(''));
+      return JSON.parse(agent.focusUpdateReply);
+    },entries.slice(0,1));
+    await page.locator('#check').click();
+    await expect.poll(() => calls).toEqual(['status','prepare','status']);
+    if (!legacy) expect(JSON.parse(agent.focusUpdateReply).rejected).toBe(true);
+    await page.reload();
+    const row = card(page,'A');
+    await expect.poll(() => row.getByText(error,{exact:true}).count()).toBe(1);
+    expect(calls.filter(action => action === 'prepare')).toHaveLength(1);
+    expect(await row.textContent()).not.toContain('未找到上次操作');
+    recovered = true;
+    await row.getByRole('button',{name:'重新检查',exact:true}).click();
+    await expect.poll(() => page.locator('#apply').isEnabled()).toBe(true);
+    expect(calls.filter(action => action === 'prepare')).toHaveLength(2);
+  } finally { vi.unstubAllGlobals(); await page.close(); }
+},12000);

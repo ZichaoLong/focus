@@ -10,6 +10,20 @@ export class BatchCall {
   body: Record<string, string> = {};
 }
 
+class PendingPreparation {
+  id: string = '';
+  previous?: string;
+  target?: string;
+  until?: number;
+  error?: string;
+  rejected?: boolean;
+}
+class UpdateFailure {
+  target?: string;
+  message: string = '';
+  op?: string;
+  previous?: string;
+}
 class SavedOperation {
   install: string = '';
   op: string = '';
@@ -17,6 +31,8 @@ class SavedOperation {
   request?: string;
   until?: number;
   sent: boolean = false;
+  pending?: PendingPreparation;
+  failure?: UpdateFailure;
 }
 class ManagerData {
   channel: string = 'installed';

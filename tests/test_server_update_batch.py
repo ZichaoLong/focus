@@ -91,6 +91,25 @@ def test_old_ready_without_current_preflight_is_prepared_again(batch):
     assert launch.call_count == 2
 
 
+def test_retry_after_failed_prepare_and_rejected_discovery(batch):
+    client, launch, resolve = batch
+    previous = prepare(client, "main")["operation"]["operation_id"]
+    client.journal.settle(previous, "checking", state="failed", phase="failed", error="git clone failed")
+    failed = client.installation_status()
+    resolve.side_effect = UpdateError("查询 main 失败")
+    with pytest.raises(UpdateError, match="查询 main 失败"):
+        prepare(client, "main", previous, "c" * 32)
+    assert client.installation_status() == failed
+    assert launch.call_count == 1
+
+    resolve.side_effect = None
+    retried = prepare(client, "main", previous, "d" * 32)
+    assert retried["operation"]["state"] == "checking"
+    assert retried["request_id"] == "d" * 32
+    assert retried["operation"]["operation_id"] != previous
+    assert launch.call_count == 2
+
+
 def test_parallel_alias_checks_and_source_change_cannot_race_admission(batch, tmp_path):
     client, launch, resolve = batch
     barrier = Barrier(2)

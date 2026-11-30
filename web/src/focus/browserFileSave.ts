@@ -38,14 +38,18 @@ export async function chooseFileDestination(
 /** Stream a response to staged disk writes, with cancellation and backpressure. */
 export async function saveFileResponse(
   handle: FileSystemFileHandle, response: Response, signal: AbortSignal,
-  progress: (bytes: number) => void,
+  progress: (bytes: number) => void, finishing?: () => void,
 ): Promise<void> {
   if (!response.body) throw new Error('Missing file content.');
   const reader = response.body.getReader();
+  const stopReading = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', stopReading, { once: true });
   let stream: FileSystemWritableFileStream | undefined;
   try {
     signal.throwIfAborted();
-    stream = await handle.createWritable();
+    // Browsers supporting exclusive mode can also refuse a writer in another tab.
+    const options = { keepExistingData: false, mode: 'exclusive' };
+    stream = await handle.createWritable(options);
     signal.throwIfAborted();
     let received = 0;
     for (;;) {
@@ -57,11 +61,13 @@ export async function saveFileResponse(
       received += value.byteLength;
       progress(received);
     }
+    finishing?.();
     await stream.close();
   } catch (error) {
     await stream?.abort().catch(() => {});
     throw error;
   } finally {
+    signal.removeEventListener('abort', stopReading);
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
@@ -69,7 +75,7 @@ export async function saveFileResponse(
 
 export async function saveExportBlob(destination: FileDestination, blob: Blob, filename: string, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
-  if (destination.kind === 'mobile') return saveMobileFile(new Response(blob), signal);
+  if (destination.kind === 'mobile') return saveMobileFile(destination, new Response(blob), signal);
   if (destination.kind === 'download') {
     downloadBlob(blob, filename);
     return;

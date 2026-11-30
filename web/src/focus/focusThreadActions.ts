@@ -1,4 +1,4 @@
-import { cancelMobileFile } from '../lib/mobileHost';
+import { cancelMobileFile, MobileFileBusy, type MobileFileDestination } from '../lib/mobileHost';
 import { chooseFileDestination, saveExportBlob } from './browserFileSave';
 import type { SummaryExportRequest } from '../types';
 import type { FocusSummaryExportSelection } from './types';
@@ -43,7 +43,7 @@ export interface FocusThreadActionsOptions {
     variant: 'danger';
   }): Promise<boolean>;
   notify(message: string): void;
-  translate(key: string): string;
+  translate(key: string, values?: Record<string, string>): string;
 }
 
 export function createFocusThreadActions(options: FocusThreadActionsOptions) {
@@ -64,7 +64,7 @@ export function createFocusThreadActions(options: FocusThreadActionsOptions) {
       notify(translate(messageKeys.busy));
       return;
     }
-    let nativeSaveOpen = false;
+    let mobileFile: MobileFileDestination | null = null;
     exportPending = true;
     try {
       const title = options.getThreadTitle(threadId);
@@ -83,7 +83,7 @@ export function createFocusThreadActions(options: FocusThreadActionsOptions) {
       const destination = await chooseFileDestination(filename, format === 'markdown'
         ? [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }]
         : [{ description: 'JSON Lines', accept: { 'application/x-ndjson': ['.jsonl'] } }]);
-      nativeSaveOpen = destination?.kind === 'mobile';
+      mobileFile = destination?.kind === 'mobile' ? destination : null;
       if (destination === null) return;
       if (client.summaryExporting.value || client.threadDataExporting.value) {
         notify(translate(messageKeys.busy));
@@ -99,12 +99,11 @@ export function createFocusThreadActions(options: FocusThreadActionsOptions) {
         ? new Blob([titleSummaryMarkdown(await blob.text(), chosen.documentTitle ?? documentTitle)], { type: blob.type })
         : blob;
       await saveExportBlob(destination, download, filename);
-      nativeSaveOpen = false;
       notify(translate(messageKeys.complete));
-    } catch {
-      notify(translate('focus.exportSaveFailed'));
+    } catch (error) {
+      notify(error instanceof MobileFileBusy ? translate('focus.fileMobileBusy', { filename: error.filename }) : translate('focus.exportSaveFailed'));
     } finally {
-      if (nativeSaveOpen) cancelMobileFile();
+      if (mobileFile) cancelMobileFile(mobileFile);
       exportPending = false;
     }
   }
