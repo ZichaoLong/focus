@@ -2,6 +2,7 @@ export default {
   jumpToLatestAria: '跳到最新消息',
   toc: '对话目录',
   promptHistory: 'Prompt 历史',
+  noPrompts: '暂无可显示的 Prompt',
   searchConversation: '搜索对话',
   tocTruncated: '仅显示最近 200 条 Prompt',
   loadMoreOutline: '加载更多 Prompt',

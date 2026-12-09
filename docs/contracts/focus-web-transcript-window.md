@@ -65,7 +65,7 @@ selected slot. Running generic detail explicitly represents this read, allows ma
 and refreshes once on that tool's completion only while open. Unopened tools are not polled.
 Unsaved upstream data cannot be represented as complete persisted output.
 
-First opening/using the Prompt directory reads `view=prompts` backwards through userMessage
+Opening the Prompt history dialog for the first time reads `view=prompts` backwards through userMessage
 items, including additional/steer messages. Responses contain only titles of at most 160
 characters plus a truncation marker. This view allows only descending, whole-thread cursor
 paging. Each HTTP request reads at most four sequential pages of 100 items, returning as

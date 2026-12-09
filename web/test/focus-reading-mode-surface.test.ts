@@ -67,7 +67,7 @@ describe('Focus page-level reading mode surface', () => {
     expect(pane).toContain("<section class=\"con\" :class=\"{ 'narrow-viewport': narrowViewport, 'reading-mode': readingMode,");
     expect(pane).toMatch(/<ChatHeader[\s\S]*?v-show="!readingMode"/u);
     expect(pane).toMatch(/<ConversationToc\s+v-if="conversationToc"/u);
-    expect(pane).toContain(':inline-visible="!readingMode && !mobileEditorExpanded"');
+    expect(pane).toContain(':inline-visible="!readingMode"');
     expect(pane).toMatch(/<ChatDock\s+v-if="!showTargetlessComposer"\s+v-show="!readingMode"/u);
     expect(pane).toContain(':surface-mode="readingMode ? \'hidden\' : composerSurfaceMode"');
     expect(pane).not.toContain('.con.reading-mode :deep(.chat)');
@@ -112,7 +112,7 @@ describe('Focus page-level reading mode surface', () => {
     expect(controls).toContain("@click=\"emit('promptHistory')\"");
     expect(controls).toContain('<Icon name="list" size="sm" />');
     expect(controls).not.toContain('<Dialog');
-    expect(app).toContain(':prompt-history-disabled="client.conversationLoading.value"');
+    expect(app).toContain(':prompt-history-disabled="!client.activeThreadId.value || client.conversationLoading.value"');
     expect(controls).toContain('height: 48px;');
     expect(controls).toContain('flex: none;');
     expect(controls).toContain('.reading-mode-controls.is-narrow {');

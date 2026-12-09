@@ -41,6 +41,13 @@ async function openPage(width = 390, empty = false) {
     session_id: '', parent_thread_id: '', can_accept_direct_input: true, thread_source: '', agent_nickname: '', agent_role: '', subagent_kind: '' };
   const rows = Array.from({ length: 40 }, (_, i) => ({ id: `turn-1:item:item-${i}:0`, rawTurnId: 'turn-1', itemId: `item-${i}`,
     role: 'assistant', no: 0, text: `Message ${i}\n\n${'A paragraph for checking the reading position. '.repeat(12)}` }));
+  Object.assign(rows[0]!, { role: 'user', text: 'Start the inspection' });
+  Object.assign(rows[38]!, { role: 'user', text: 'Inspect the latest table' });
+  rows[39]!.text = [
+    '| First column | Second column | Third column |',
+    '| --- | --- | --- |',
+    ...Array.from({ length: 5 }, () => `| ${'Wide table cell '.repeat(8)} | ${'More columns '.repeat(8)} | Last cell |`),
+  ].join('\n');
   await page.routeWebSocket('**/api/events?*', route => {
     socket = route;
     socket.onMessage(message => { if (message === 'ping') socket.send('pong'); });
@@ -55,7 +62,9 @@ async function openPage(width = 390, empty = false) {
     else if (path === '/api/operator-status') payload = { status: 'ok', observed_at: 1, poll_after_seconds: 60, warnings: [], runtime_loop: {} };
     else if (path === '/api/threads') payload = { runtime_epoch: 'epoch-1', revision, scope: query.get('scope') ?? 'global', archived: false, limit: 100, truncated: false, threads: empty ? [] : [source] };
     else if (path.endsWith('/transcript')) payload = { runtime_epoch: 'epoch-1', revision, thread_id: 'thread-1', turn_id: query.get('turn_id'),
-      view: query.get('view') ?? 'transcript', target_pending: false, turns: rows, older_cursor: null, newer_cursor: null, full_text: null };
+      view: query.get('view') ?? 'transcript', target_pending: false,
+      turns: query.get('view') === 'prompts' ? rows.filter(row => row.role === 'user') : rows,
+      older_cursor: null, newer_cursor: null, full_text: null };
     else if (path.endsWith('/prompt')) {
       const body = request.postDataJSON(); submitted.push(body.text);
       payload = { thread_id: 'thread-1', mutation_id: body.mutation_id, client_user_message_id: `focus-web:${body.mutation_id}`,
@@ -172,9 +181,9 @@ it.each([1024, 1280, 1550])('keeps the sidebar stationary during native editor p
   const { page, errors, submitted } = await openPage(width);
   try {
     const input = page.locator('textarea:visible'), app = page.locator('.focus-app');
-    const sidebar = page.locator('.side'), rail = page.locator('.conversation-toc');
-    const railElement = await rail.elementHandle();
-    await expect.poll(() => rail.isVisible()).toBe(width === 1550);
+    const sidebar = page.locator('.side');
+    const history = page.getByRole('button', { name: 'Prompt history', exact: true });
+    await history.waitFor();
     for (const expanded of [false, true]) {
       const text = expanded ? draft : 'A short draft.\n第二行文字。';
       await input.fill(text);
@@ -191,23 +200,89 @@ it.each([1024, 1280, 1550])('keeps the sidebar stationary during native editor p
       expect((await sidebar.boundingBox())!.x).toBeCloseTo(before.x, 1);
       expect((await sidebar.boundingBox())!.width).toBeCloseTo(before.width, 1);
       expect(await input.inputValue()).toBe(text);
-      if (width !== 1550) {
-        expect(await app.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      }
+      expect(await app.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await input.press('PageDown');
       await expect.poll(() => input.evaluate(el => el.selectionStart)).toBeGreaterThan(pageUpCaret);
       expect(await app.evaluate(el => el.scrollLeft)).toBe(0);
     }
-    // Hiding must retain the measurable rail so a wider window can reveal it.
     await page.setViewportSize({ width: 1920, height: 844 });
-    await expect.poll(() => rail.isVisible()).toBe(true);
-    expect(await railElement!.evaluate(el => el.isConnected)).toBe(true);
-    await rail.hover();
-    expect((await rail.boundingBox())!.width).toBeGreaterThan(0);
+    expect(await history.isVisible()).toBe(true);
     await page.setViewportSize({ width: 1024, height: 844 });
-    await expect.poll(() => rail.isVisible()).toBe(false);
+    expect(await history.isVisible()).toBe(true);
     expect(await app.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect((await sidebar.boundingBox())!.x).toBe(0);
+    expect(submitted).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
+it('keeps the history button in place while loading and opens an empty history', async () => {
+  const { page } = await openPage();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const transcript = /\/api\/threads\/thread-1\/transcript(?:\?|$)/;
+    await page.route(transcript, async route => {
+      await held;
+      const view = new URL(route.request().url()).searchParams.get('view') ?? 'transcript';
+      await route.fulfill({ json: { runtime_epoch: 'epoch-1', revision: 1, thread_id: 'thread-1', turn_id: null,
+        view, target_pending: false, turns: [], older_cursor: null, newer_cursor: null, full_text: null } });
+    });
+    const requested = page.waitForRequest(transcript);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await requested;
+    const history = page.getByRole('button', { name: 'Prompt history', exact: true });
+    await history.waitFor();
+    expect(await history.isDisabled()).toBe(true);
+    release();
+    await history.click();
+    await page.getByRole('dialog', { name: 'Prompt history' }).getByText('No prompts to display.').waitFor();
+  } finally { release(); await page.close(); }
+}, 45_000);
+
+it('keeps one Prompt history button across wide tables, resizing, reading and full-page editing', async () => {
+  const { page, errors, submitted } = await openPage(1900);
+  try {
+    const history = page.getByRole('button', { name: 'Prompt history', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Prompt history' });
+    const table = page.locator('.panes .table-node-wrapper');
+    await table.scrollIntoViewIfNeeded();
+    expect(await page.locator('.conversation-toc').count()).toBe(0);
+    expect(await history.count()).toBe(1);
+    await history.click();
+    await dialog.getByRole('menuitem', { name: /Inspect the latest table/ }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await dialog.getByRole('menuitem', { name: /Start the inspection/ }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    const target = page.locator('[data-turn-id="turn-1:item:item-0:0"]');
+    await expect.poll(() => target.evaluate(el => {
+      const { top, bottom } = el.getBoundingClientRect();
+      const pane = document.querySelector('.panes')!.getBoundingClientRect();
+      return bottom > pane.top && top < pane.bottom;
+    })).toBe(true);
+
+    await page.locator('[data-reading-mode-toggle][aria-label="Enter reading mode"]:visible').click();
+    expect(await history.count()).toBe(1);
+    expect(await history.getAttribute('class')).toContain('reading-prompt-history');
+    await history.click();
+    await dialog.getByRole('menuitem', { name: 'Search conversation', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Exit reading mode', exact: true }).click();
+
+    const input = page.locator('textarea:visible');
+    await input.fill('Keep this draft');
+    await page.addStyleTag({ content: ':root { --safe-top: 24px; }' });
+    await page.locator('.expand-btn:visible').click();
+    await page.locator('.expanded-editor-collapse').waitFor();
+    expect((await history.boundingBox())!.y).toBeGreaterThanOrEqual(24);
+    await history.click();
+    await page.keyboard.press('Escape');
+    expect(await page.locator('.expanded-editor-collapse').isVisible()).toBe(true);
+    await history.click();
+    await dialog.getByRole('menuitem', { name: /Inspect the latest table/ }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await page.locator('.expanded-editor-collapse').count()).toBe(0);
+    expect(await input.inputValue()).toBe('Keep this draft');
     expect(submitted).toEqual([]);
     expect(errors).toEqual([]);
   } finally { await page.close(); }
@@ -239,6 +314,9 @@ it('yields to an approval and resumes the same expanded draft afterwards', async
 it('expands a new-conversation draft and safely returns to compact after a width change', async () => {
   const { page, errors } = await openPage(390, true);
   try {
+    const history = page.getByRole('button', { name: 'Prompt history', exact: true });
+    expect(await history.isVisible()).toBe(true);
+    expect(await history.isDisabled()).toBe(true);
     const input = page.locator('textarea:visible');
     await input.fill('A new draft');
     const element = await input.elementHandle();

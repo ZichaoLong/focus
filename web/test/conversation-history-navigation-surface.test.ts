@@ -45,7 +45,7 @@ describe('ConversationPane bounded history navigation surface', () => {
     expect(pane).toContain('conversationTocTruncated?: boolean;');
     expect(pane).toContain(':truncated="conversationTocTruncated"');
     expect(toc).toContain('truncated?: boolean;');
-    expect(toc).toContain('v-if="truncated" class="toc-truncated"');
+    expect(toc).toContain('v-else-if="truncated" class="toc-compact-truncated"');
     expect(toc).toContain("t('conversation.tocTruncated')");
     expect(toc).toContain("t('conversation.loadMoreOutline')");
     expect(pane).toContain(':has-more="conversationTocHasMore"');
@@ -54,65 +54,21 @@ describe('ConversationPane bounded history navigation surface', () => {
     expect(zh).toContain("tocTruncated: '仅显示最近 200 条 Prompt'");
   });
 
-  it('keeps the wide-rail load-more control above its transparent hover bridge', () => {
-    const toc = source('../src/components/chat/ConversationToc.vue');
-    const hoverBridge = between(toc, '.conversation-toc::before {', '\n}');
-    const loadMoreControl = between(toc, '.toc-more {', '\n}');
-
-    expect(hoverBridge).toContain('z-index: 0;');
-    expect(loadMoreControl).toContain('position: relative;');
-    expect(loadMoreControl).toContain('z-index: 1;');
-    expect(toc).toContain('@click="emit(\'loadMore\')"');
-  });
-
-  it('keeps the wide rail and adds one shared compact Prompt history dialog', () => {
+  it('opens the same Prompt history dialog from normal and reading mode', () => {
     const pane = source('../src/components/chat/ConversationPane.vue');
     const toc = source('../src/components/chat/ConversationToc.vue');
     const en = source('../src/i18n/locales/en/conversation.ts');
     const zh = source('../src/i18n/locales/zh/conversation.ts');
 
-    expect(toc).toContain('const railVisible = computed(');
-    expect(toc).toContain('const dialogAvailable = computed(');
-    expect(toc).toContain('const compactVisible = computed(');
-    expect(toc).toContain('props.inlineVisible !== false');
-    expect(toc).toContain('(props.narrowViewport || !fits.value)');
-    expect(toc).toContain('v-if="railVisible"');
-    expect(toc).toContain('v-if="compactVisible"');
-    expect(toc).toContain('class="toc-compact-trigger"');
-    expect(toc).toContain('<Dialog');
+    expect(toc).toContain('v-if="inlineVisible !== false"');
+    expect(toc).toContain(':disabled="!dialogAvailable"');
+    expect(toc).toContain('@click="openCompactDialog"');
     expect(toc).toContain('<Menu class="toc-compact-list"');
-    expect(toc).toContain('<MenuItem');
-    expect(toc).toContain("t('conversation.promptHistory')");
+    expect(pane).toContain(':inline-visible="!readingMode"');
+    expect(pane).toContain('conversationTocRef.value?.openCompactDialog();');
     expect(pane).toContain(':select-target="scrollToTurn"');
     expect(en).toContain("promptHistory: 'Prompt history'");
     expect(zh).toContain("promptHistory: 'Prompt 历史'");
-
-    const compactVisibility = between(
-      toc,
-      'const compactVisible = computed(',
-      'async function selectItem',
-    );
-    expect(compactVisibility).not.toContain('occluded');
-  });
-
-  it('shares the compact dialog with an external reading-mode trigger', () => {
-    const pane = source('../src/components/chat/ConversationPane.vue');
-    const toc = source('../src/components/chat/ConversationToc.vue');
-
-    expect(toc).toContain('inlineVisible?: boolean;');
-    expect(toc).toContain('function openCompactDialog(): void {');
-    expect(toc).toContain('if (dialogAvailable.value) compactOpen.value = true;');
-    expect(toc).toContain('defineExpose({ openCompactDialog });');
-    expect(toc).toContain('compactVisible,');
-    expect(toc).toContain('if (!isVisible) compactOpen.value = false;');
-    expect(toc).toContain('dialogAvailable,');
-    expect(toc).toContain('if (!isAvailable) compactOpen.value = false;');
-    expect(toc).toContain('watch(() => props.inlineVisible !== false');
-    expect(toc).toContain('@click="openCompactDialog"');
-    expect(pane).toContain('ref="conversationTocRef"');
-    expect(pane).toContain(':inline-visible="!readingMode && !mobileEditorExpanded"');
-    expect(pane).toContain('conversationTocRef.value?.openCompactDialog();');
-    expect(pane).toContain('openPromptHistory,');
   });
 
   it('closes the compact dialog only after the latest target is installed', () => {
@@ -120,7 +76,7 @@ describe('ConversationPane bounded history navigation surface', () => {
     const handler = between(
       toc,
       'async function selectItem(turnId: string): Promise<void> {',
-      '// The nav is rendered only while',
+      'function openSearch(): void {',
     );
 
     const awaitResolver = handler.indexOf(
