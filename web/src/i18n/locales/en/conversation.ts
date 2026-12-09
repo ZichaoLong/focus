@@ -2,6 +2,7 @@ export default {
   jumpToLatestAria: 'Jump to latest message',
   toc: 'Conversation outline',
   promptHistory: 'Prompt history',
+  noPrompts: 'No prompts to display.',
   searchConversation: 'Search conversation',
   tocTruncated: 'Only the latest 200 prompts are shown',
   loadMoreOutline: 'Load more prompts',

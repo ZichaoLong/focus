@@ -21,16 +21,16 @@ application frame only clips overflow; each inner panel owns its own scrolling r
 The composer does not store or recall sent input, including when the caret reaches the start of the text.
 ArrowUp/ArrowDown still select items while a slash or file suggestion menu is open. Use the existing Prompt history button to find and copy prior prompts.
 
-`ConversationToc.vue` retains its navigation node and position measurement when space is insufficient, but hidden content
-and hover targets must not widen the application frame. A wider window reveals the same navigation node again, preserving
-access to Prompt history. Wide-table occlusion retains the original rail dimensions for the existing overlap checks.
+Normal mode shows one Prompt history button at every viewport width. Reading mode uses its toolbar button.
+Scrolling, resizing and wide tables keep the button visible. The button stays in place and is disabled while
+a conversation is loading or none is selected. It opens a dialog for prompt selection and search, with an empty state for an empty directory.
 
 ## Narrow expanded editing
 
-Expansion uses the visible page: temporarily hide thread navigation, submission history and transcript, retaining a short
-conversation title ("New conversation" for a draft), a clear Collapse button and the original input toolbar. Keep transcript
-owners mounted but invisible and inert; do not unload history, reread the thread or replace the reading anchor. Hide the
-new-conversation welcome area and workspace picker while expanded.
+Expansion uses the visible page. It temporarily hides thread navigation, submission history and the transcript, retaining
+Prompt history, a short conversation title ("New conversation" for a draft), a Collapse button and the original input toolbar.
+The hidden transcript stays mounted and inert with its loaded history and reading anchor. Selecting a historical prompt
+collapses the editor and reveals the target. The new-conversation welcome area and workspace picker stay hidden while expanded.
 
 The editor fills remaining height independently of text length, without the 280px or 34dvh cap. Reuse the visible height and
 top offset owned by `createFocusViewport` in `focusViewport.ts`: keyboard and browser-chrome changes resize the editor while

@@ -147,7 +147,7 @@ const props = withDefaults(defineProps<{
   sessionTitle?: string;
   /** GitHub PR for the current branch, when known (shown in the chat header). */
   pr?: { number: number; state: string; url: string } | null;
-  /** Conversation outline: proportional bubbles, viewport indicator, hover tooltip. */
+  /** Enable the Prompt history button and dialog. */
   conversationToc?: boolean;
   /** Externally owned conversation outline. When omitted, derive the outline
    *  from the detail turns currently rendered in this pane. */
@@ -501,98 +501,22 @@ const displayedConversationTocItems = computed(
   () => props.conversationTocItems ?? localConversationTocItems.value,
 );
 
-const activeTurnId = ref<string | null>(null);
-
-function updateActiveTocQuery(): void {
+function getActivePromptId(): string | null {
   const pane = panesRef.value;
-  if (!pane) return;
-  const anchors = pane.querySelectorAll<HTMLElement>('.turn-anchor[data-turn-id]');
-  if (anchors.length === 0) return;
-  const items = displayedConversationTocItems.value;
-  if (items.length === 0) return;
-  const userIds = new Set(items.map((item) => item.id));
-  const loadedUserIds = Array.from(anchors).flatMap((anchor) => {
+  if (!pane) return null;
+  const ids = new Set(displayedConversationTocItems.value.map(item => item.id));
+  const atBottom = distanceFromBottom() <= BOTTOM_THRESHOLD;
+  const bounds = pane.getBoundingClientRect();
+  const middle = bounds.top + bounds.height / 2;
+  let first: string | null = null;
+  let current: string | null = null;
+  for (const anchor of pane.querySelectorAll<HTMLElement>('.turn-anchor[data-turn-id]')) {
     const id = anchor.dataset.promptId ?? (anchor.dataset.rawTurnId ? `${anchor.dataset.rawTurnId}:user` : anchor.dataset.turnId);
-    return id && userIds.has(id) ? [id] : [];
-  });
-  if (loadedUserIds.length === 0) return;
-
-  // When pinned to the bottom (auto-follow / short content), the latest query is
-  // the active one in the rendered detail window even if its message sits below
-  // the pane's vertical middle. The external outline can span unloaded pages,
-  // so its final item is not necessarily present in this DOM.
-  if (distanceFromBottom() <= BOTTOM_THRESHOLD) {
-    activeTurnId.value = loadedUserIds[loadedUserIds.length - 1]!;
-    return;
+    if (!id || !ids.has(id)) continue;
+    first ??= id;
+    if (atBottom || anchor.getBoundingClientRect().top <= middle) current = id;
   }
-
-  const paneRect = pane.getBoundingClientRect();
-  const paneMiddle = paneRect.height / 2;
-  // Otherwise the active highlight tracks the query that owns the current
-  // viewport: the last user-turn anchor at or above the middle.
-  let bestId: string | null = null;
-  anchors.forEach((el) => {
-    const id = el.dataset.promptId ?? (el.dataset.rawTurnId ? `${el.dataset.rawTurnId}:user` : el.dataset.turnId);
-    if (!id || !userIds.has(id)) return;
-    const top = el.getBoundingClientRect().top - paneRect.top;
-    if (top <= paneMiddle) bestId = id;
-  });
-  activeTurnId.value = bestId ?? loadedUserIds[0]!;
-}
-
-// --- TOC occlusion by wide tables -------------------------------------------
-// Wide markdown tables (up to --p-table-max) can extend past the TOC rail,
-// which stays anchored to the reading-column edge. While a table actually
-// covers the rail we hide the TOC temporarily so the table stays fully
-// interactive (clicks, text selection, horizontal scroll). The user's TOC
-// setting is untouched and the rail returns as soon as the table scrolls away.
-const tocOccludedByTable = ref(false);
-let tocHitTestRaf = 0;
-
-function scheduleTocTableHitTest(): void {
-  if (tocHitTestRaf) return;
-  tocHitTestRaf = raf(() => {
-    tocHitTestRaf = 0;
-    updateTocTableOcclusion();
-  });
-}
-
-function updateTocTableOcclusion(): void {
-  const pane = panesRef.value;
-  const toc =
-    !props.narrowViewport && props.conversationToc && pane
-      ? pane.closest('.con')?.querySelector<HTMLElement>('.conversation-toc')
-      : null;
-  // The hit x is the centre of the fixed rail bar: `.toc-bar` keeps a stable x
-  // even when hover expands the labels rightward, so hovering the TOC itself
-  // never flips the state (the nav centre would).
-  const bar = toc?.querySelector<HTMLElement>('.toc-bar');
-  let covered = false;
-  if (pane && toc && bar) {
-    const barRect = bar.getBoundingClientRect();
-    const tocRect = toc.getBoundingClientRect();
-    const railX = barRect.left + barRect.width / 2;
-    // Plain geometric overlap: the rail paints above the content, so any table
-    // wrapper that covers the bar's x AND overlaps the rail vertically would
-    // have its pointer events intercepted by the rail — hide the TOC until the
-    // table scrolls away. Rect overlap is exact (no sampling gap) and ignores
-    // paint-order quirks. Only wrappers inside THIS pane count; other panes
-    // (side chat, preview) are outside `pane`.
-    covered = Array.from(
-      pane.querySelectorAll<HTMLElement>('.table-node-wrapper'),
-    ).some((wrapper) => {
-      const rect = wrapper.getBoundingClientRect();
-      return (
-        rect.left <= railX &&
-        railX <= rect.right &&
-        rect.top < tocRect.bottom &&
-        rect.bottom > tocRect.top
-      );
-    });
-  }
-  if (tocOccludedByTable.value !== covered) {
-    tocOccludedByTable.value = covered;
-  }
+  return current ?? first;
 }
 
 // The first pending question (if any)
@@ -870,7 +794,6 @@ function hasUserActionFollowLock(): boolean {
 
 function onPanesScroll(): void {
   if (props.threadBookmarks && savingBookmark === undefined) savingBookmark = setTimeout(checkpointReading, 500);
-  scheduleTocTableHitTest();
   reportTranscriptViewport();
   const el = panesRef.value;
   if (!el) return;
@@ -894,7 +817,6 @@ function onPanesScroll(): void {
   // but may never re-enable live-tail following, even near the bottom.
   if (promptNavigation.ownsScroll()) {
     lastScrollTop = top;
-    updateActiveTocQuery();
     return;
   }
 
@@ -937,7 +859,6 @@ function onPanesScroll(): void {
     showPill.value = false;
   }
   lastScrollTop = top;
-  updateActiveTocQuery();
 }
 
 function onPanesScrollEnd(): void {
@@ -1113,7 +1034,6 @@ async function handleLoadOlderMessages(source: 'sentinel' | 'button'): Promise<v
     if (!props.continuousTranscript) el2.scrollTop = el2.scrollHeight;
     lastScrollTop = el2.scrollTop;
     reportTranscriptViewport();
-    updateActiveTocQuery();
   } finally {
     setHistoryLoadInProgress(requestedSessionId, false);
     historyLoadingDirection.value = null;
@@ -1235,7 +1155,6 @@ function correctPromptAnchorPosition(turnId: string, target: HTMLElement): boole
   if (Math.abs(nextTop - pane.scrollTop) > 1) pane.scrollTop = nextTop;
   lastScrollTop = pane.scrollTop;
   showPill.value = distanceFromBottom() > BOTTOM_THRESHOLD;
-  updateActiveTocQuery();
   return true;
 }
 
@@ -1243,6 +1162,7 @@ function onPromptNavigationActivity(activity: PromptNavigationActivity): void {
   promptNavigationActive.value = activity.active;
   promptNavigationResolving.value = activity.resolving;
   if (!activity.active) return;
+  if (mobileEditorExpanded.value) setComposerSurfaceMode('compact');
   abandonScrollbarDrag();
   historyAutoLoadArmed.value = false;
   following.value = false;
@@ -1452,7 +1372,6 @@ watch(scrollKey, async (next, prev) => {
     // to that intermediate height can land at the old destination after fill.
     scheduleFollow(!props.continuousTranscript && next.length < prev.length ? 'smooth' : 'instant');
   } else showPill.value = true;
-  updateActiveTocQuery();
 });
 
 watch(dockRef, () => {
@@ -1511,7 +1430,6 @@ watch(
       scrollToBottom(false);
       scheduleStableFollow();
     }
-    updateActiveTocQuery();
   },
 );
 
@@ -1532,7 +1450,6 @@ watch(
     if (!scrollWriteFenceIsCurrent(fence)) return;
     following.value = true;
     scheduleStableFollow();
-    updateActiveTocQuery();
   },
 );
 
@@ -1551,7 +1468,6 @@ watch(
       || historyLoadInProgress.value
     ) return;
     scheduleStableFollow(48);
-    updateActiveTocQuery();
   },
 );
 
@@ -1910,7 +1826,6 @@ function rebindScrollObservers(): void {
   lastObservedScrollHeight = el?.scrollHeight ?? 0;
   lastObservedClientHeight = el?.clientHeight ?? 0;
   lastObservedClientWidth = el?.clientWidth ?? 0;
-  scheduleTocTableHitTest();
 }
 
 function restoreReadingAnchor(): void {
@@ -1928,7 +1843,6 @@ function onContentMutated(): void {
   restoreReadingAnchor();
   promptNavigation.notifyLayoutChange();
   scheduleFollow();
-  scheduleTocTableHitTest();
 }
 
 function onVisibilityChange(): void {
@@ -1971,7 +1885,6 @@ onMounted(() => {
         if (componentDisposed) return;
         promptNavigation.notifyLayoutChange();
         restoreReadingAnchor();
-        scheduleTocTableHitTest();
         updatePanesScrollbarWidth();
         const el = panesRef.value;
         if (!el) return;
@@ -1993,7 +1906,6 @@ onMounted(() => {
     }
     rebindScrollObservers();
     scheduleStableFollow(48);
-    updateActiveTocQuery();
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
@@ -2017,7 +1929,6 @@ onUnmounted(() => {
   promptNavigation.cancel();
   abandonScrollbarDrag();
   if (pinRaf) cancelRaf(pinRaf);
-  if (tocHitTestRaf) cancelRaf(tocHitTestRaf);
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', onVisibilityChange);
   }
@@ -2122,17 +2033,15 @@ defineExpose({
       @enter-reading-mode="emit('enterReadingMode')"
     />
 
-    <!-- Conversation outline: right edge rail of vertical bars (one per user
-         query); hover to expand a labeled panel. -->
     <ConversationToc
       v-if="conversationToc"
       ref="conversationTocRef"
       :items="displayedConversationTocItems"
-      :active-turn-id="activeTurnId"
+      :get-active-turn-id="getActivePromptId"
+      :session-id="sessionId"
       :narrow-viewport="narrowViewport"
-      :inline-visible="!readingMode && !mobileEditorExpanded"
+      :inline-visible="!readingMode"
       :session-loading="sessionLoading"
-      :occluded="tocOccludedByTable"
       :truncated="conversationTocTruncated"
       :has-more="conversationTocHasMore"
       :loading-more="conversationTocLoadingMore"
@@ -2541,6 +2450,14 @@ defineExpose({
   flex: none;
   visibility: hidden;
   pointer-events: none;
+}
+.con.mobile-editor-expanded { padding-top: var(--safe-top); }
+.con.mobile-editor-expanded :deep(.composer.mobile-expanded) { padding-top: 0; }
+.mobile-editor-expanded :deep(.toc-compact-trigger) {
+  position: static;
+  align-self: flex-end;
+  flex-shrink: 0;
+  margin-right: max(var(--space-4), var(--safe-right));
 }
 .mobile-editor-expanded.targetless-editor .panes {
   display: flex;

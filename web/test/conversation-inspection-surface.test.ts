@@ -241,7 +241,7 @@ describe('bounded conversation inspection surface', () => {
     const app = source('../src/focus/FocusApp.vue');
 
     expect(toc).toContain('searchVisible?: boolean;');
-    expect(toc).toContain('class="toc-search"');
+    expect(toc.match(/@click="openSearch"/gu)).toHaveLength(1);
     expect(toc).toContain('v-if="searchVisible"');
     expect(toc).toContain("t('conversation.searchConversation')");
     expect(toc).toContain("emit('search')");
