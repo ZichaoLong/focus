@@ -323,6 +323,64 @@ it('fits prose tables to the pane and scrolls wide tables locally across layouts
   } finally { await page.close(); }
 }, 45_000);
 
+it.each([0, 1])('shortens Chinese table rows at the same width with labels in column %i and preserves manual resizing', async labelColumn => {
+  const long = '请查看本次操作记录并确认当前的运行状态';
+  const note = '这项配置会在打开当前页面时自动生效';
+  const markdown = [labelColumn === 0 ? '| 项目 | 现状 | 说明 |' : '| Status | 项目 | 说明 |', '| --- | --- | --- |',
+    ...Array.from({ length: 12 }, (_, i) => {
+      const status = i ? long : long.repeat(7);
+      const fields = labelColumn === 0 ? ['服务实例更新结果', status] : [status + ' OK', '**服务实例更新结果**'];
+      return `| ${fields.join(' | ')} | ${i ? note : note.repeat(7)} |`;
+    })].join('\n');
+  const { page, errors } = await openPage(390, false, markdown);
+  try {
+    // Measure auto layout under exactly the same fit-mode width, padding and fonts.
+    const native = await page.addStyleTag({ content: '.panes .table-node th { width: auto !important; }' });
+    await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Table layout' }).selectOption('fit');
+    await page.keyboard.press('Escape');
+    const wrapper = page.locator('.panes .table-node-wrapper');
+    await wrapper.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await wrapper.locator('th[style*="--focus-table-column-width"]').first().waitFor({ state: 'attached' });
+    const geometry = () => wrapper.evaluate((el, c) => {
+      const table = el.querySelector('table')!;
+      const label = table.tBodies[0]!.rows[1]!.cells[c]!;
+      label.scrollIntoView({ block: 'center' });
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT, {
+        acceptNode: node => node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+      });
+      const text = document.createRange();
+      text.selectNodeContents(walker.nextNode()!);
+      return { width: table.offsetWidth, height: table.offsetHeight, label: label.offsetWidth,
+        first: table.rows[0]!.cells[0]!.offsetWidth, lines: text.getClientRects().length, overflow: el.scrollWidth - el.clientWidth };
+    }, labelColumn);
+    const before = await geometry();
+    await native.evaluate(el => el.remove());
+    const after = await geometry();
+    expect(after.width).toBe(before.width);
+    expect(after.overflow).toBeLessThanOrEqual(1);
+    expect(after.label).toBeGreaterThan(before.label);
+    expect(after.lines).toBeLessThan(before.lines);
+    expect(after.height).toBeLessThan(before.height * 0.9);
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect.poll(async () => (await geometry()).width).toBeGreaterThan(after.width);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(geometry).toEqual(after);
+
+    const handle = wrapper.getByRole('button', { name: 'Resize columns 1 and 2' });
+    await handle.scrollIntoViewIfNeeded();
+    const bounds = (await handle.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2 + 24, bounds.y + bounds.height / 2);
+    await page.mouse.up();
+    await wrapper.locator('colgroup col').first().waitFor({ state: 'attached' });
+    expect((await geometry()).first).toBeGreaterThan(after.first);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
 it('keeps one Prompt history button across wide tables, resizing, reading and full-page editing', async () => {
   const { page, errors, submitted } = await openPage(1900);
   try {

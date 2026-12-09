@@ -4,10 +4,12 @@ import { setCustomComponents } from 'markstream-vue';
 import MarkdownMath from './MarkdownMath.vue';
 import MarkdownCodeBlock from './MarkdownCodeBlock.vue';
 import MarkdownMermaid from './MarkdownMermaid.vue';
+import MarkdownTable from './MarkdownTable.vue';
 
 // Scope overrides to Focus renderers, including formulas nested inside prose,
 // lists and tables. Code copy headers survive highlighter loading/failure.
 const MARKDOWN_SCOPE = 'focus-markdown';
+const FIT_TABLE_SCOPE = 'focus-markdown-fit-tables';
 const FILE_PREVIEW_SCOPE = 'focus-file-preview-markdown';
 const focusComponents = {
   math_inline: MarkdownMath,
@@ -16,10 +18,11 @@ const focusComponents = {
   mermaid: MarkdownMermaid,
 };
 setCustomComponents(MARKDOWN_SCOPE, focusComponents);
+setCustomComponents(FIT_TABLE_SCOPE, { ...focusComponents, table: MarkdownTable });
 setCustomComponents(FILE_PREVIEW_SCOPE, focusComponents);
 </script>
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MarkdownRender } from 'markstream-vue';
 import { useIsDark } from '../../composables/useIsDark';
@@ -116,12 +119,14 @@ const renderPlan = computed(() => {
 });
 
 provide('focusMarkdownCodeRenderer', computed(() => renderPlan.value.codeRenderer));
+const fitChatTables = inject<Readonly<Ref<boolean>> | undefined>('focusFitChatTables', undefined);
 const componentScope = computed(() => {
   if (props.deferImages) return FILE_PREVIEW_SCOPE;
+  const text = props.text ?? '';
+  if (fitChatTables?.value && !props.streaming && text.includes('|')) return FIT_TABLE_SCOPE;
   // A custom registry disables markstream's stable-node parsing reuse. Keep
   // that fast path for ordinary prose; the parser still owns node admission.
   if (progressiveChunks.value) return MARKDOWN_SCOPE;
-  const text = props.text ?? '';
   return text.includes('\\(') || text.includes('\\[') || text.includes('$$')
     || text.includes('```') || text.includes('~~~') || text.includes('    ') || text.includes('\t')
     ? MARKDOWN_SCOPE : undefined;

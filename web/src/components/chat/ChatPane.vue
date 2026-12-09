@@ -1,6 +1,6 @@
 <!-- apps/kimi-web/src/components/chat/ChatPane.vue -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAppearance } from '../../composables/client/useAppearance';
 import type { ChatTurn, ApprovalBlock, FilePreviewRequest, ToolCall as ToolCallData, ToolMedia, QueuedPromptView, TurnAttachment } from '../../types';
@@ -36,6 +36,7 @@ import {
 
 const { t } = useI18n();
 const { tableLayout } = useAppearance();
+provide('focusFitChatTables', computed(() => tableLayout.value === 'fit'));
 
 onUnmounted(() => {
   if (copiedTimer !== null) {

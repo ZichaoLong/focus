@@ -1420,6 +1420,7 @@
             "web/test/focus_client/owners/transcript-page-window.test.ts",
             "web/test/transcript-scroll-anchor.test.ts",
             "web/test/markdown-chunks.test.ts",
+            "web/test/markdown-table-layout.test.ts",
             "web/test/reply-time.test.ts",
             "web/test/tool-group-presentation.test.ts",
             "web/test/transcript-tool-groups-browser.test.ts",

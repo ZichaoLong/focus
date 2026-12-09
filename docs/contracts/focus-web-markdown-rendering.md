@@ -41,6 +41,16 @@ available width** uses the current conversation pane's available width and wraps
 prose to fit. If many columns or an indivisible formula exceed that width, readers
 can scroll horizontally within the table to reach its last column.
 
+For settled text tables, **Fit to available width** allocates columns in memory
+to reduce total estimated height, using the tallest cell in each row. Tables near the
+viewport use the current font and container width. Small sets of allocations
+are enumerated, while larger searches compare discrete adjustments around a
+continuous approximation. Large tables may be sampled. Text, links and emphasis
+contribute their displayed text. Only the chosen widths are applied, and the
+browser respects every cell's intrinsic minimum width. Streaming tables and
+tables with a formula or image in the measured cells use native automatic layout.
+Dragging a column boundary takes precedence over suggested widths.
+
 Table splitting must protect complete, same-line `\(...\)` formulas: their
 internal pipes must not separate columns or discard following cells. This
 applies to headers, body rows, nested tables and closed streaming content in
@@ -97,6 +107,8 @@ Include wide tables nested in lists and blockquotes: both edges must be visible
 or reachable by scrolling, rather than merely present in the DOM.
 Switch layouts through settings and check wrapping and local overflow after resizing
 the pane, entering reading mode and reloading.
+Check that a table with Chinese labels wrapping one character per line becomes
+shorter at the same total width and that its columns still resize manually.
 Also check complete cells around pipe-containing formulas, copied source,
 streaming closure and print fallback.
 A narrow viewport does not establish compatibility with every device's fonts.
