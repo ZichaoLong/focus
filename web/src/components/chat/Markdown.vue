@@ -805,6 +805,19 @@ function copyDiff(code: string, idx: number): void {
   vertical-align: top;
 }
 
+/* Use the wrapper as the target width. Automatic column sizing keeps short
+   fields compact and allows intrinsically wide content to scroll locally. */
+[data-table-layout="fit"] .md :deep(.table-node) {
+  --p-table-cell-max: none;
+  width: 100% !important;
+}
+[data-table-layout="fit"] .md :deep(.table-node :is(th, td, .text-node)) {
+  overflow-wrap: anywhere;
+}
+[data-table-layout="fit"] .md :deep(.table-node .text-node) {
+  display: inline;
+}
+
 /* Drop markstream-vue's default table-row hover background — the conversation
    tables are read-only, so the hover highlight is just noise. Its rule is the
    component-scoped `.table-node[data-v-…] tbody tr:hover` (a CLASS, not the

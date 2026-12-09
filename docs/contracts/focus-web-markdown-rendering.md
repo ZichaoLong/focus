@@ -34,6 +34,13 @@ those nested in lists and blockquotes, to extend beyond the reading column witho
 ancestor paint containment clipping them. Preserve layout containment and rendering
 optimizations for other content; narrow screens continue to scroll within each table wrapper.
 
+Focus Web saves the **Table layout** preference in the browser for the current
+site. Normal and reading modes share this setting. The default, **Natural column
+widths**, sizes columns by content and wraps long text within cells. **Fit to
+available width** uses the current conversation pane's available width and wraps
+prose to fit. If many columns or an indivisible formula exceed that width, readers
+can scroll horizontally within the table to reach its last column.
+
 Table splitting must protect complete, same-line `\(...\)` formulas: their
 internal pipes must not separate columns or discard following cells. This
 applies to headers, body rows, nested tables and closed streaming content in
@@ -88,6 +95,8 @@ mixed inline table content and horizontal scrolling with long-reply rendering
 optimizations active.
 Include wide tables nested in lists and blockquotes: both edges must be visible
 or reachable by scrolling, rather than merely present in the DOM.
+Switch layouts through settings and check wrapping and local overflow after resizing
+the pane, entering reading mode and reloading.
 Also check complete cells around pipe-containing formulas, copied source,
 streaming closure and print fallback.
 A narrow viewport does not establish compatibility with every device's fonts.

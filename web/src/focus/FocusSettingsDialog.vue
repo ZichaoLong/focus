@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ColorScheme } from '../composables/client/useAppearance';
+import { useAppearance, type ColorScheme } from '../composables/client/useAppearance';
 import LanguageSwitcher from '../components/settings/LanguageSwitcher.vue';
 import Dialog from '../components/ui/Dialog.vue';
 import SegmentedControl from '../components/ui/SegmentedControl.vue';
@@ -85,6 +85,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const { tableLayout, setTableLayout } = useAppearance();
 
 const themeOptions = [
   { value: 'system', label: 'System' },
@@ -254,6 +255,19 @@ function setComposerSendShortcut(value: string): void {
             <div class="settings-description">{{ t('focus.languageDescription') }}</div>
           </div>
           <LanguageSwitcher />
+        </section>
+        <section class="settings-row">
+          <label for="chat-table-layout" class="settings-label">{{ t('focus.tableLayout') }}</label>
+          <Select
+            id="chat-table-layout"
+            class="settings-select"
+            size="sm"
+            :model-value="tableLayout"
+            @update:model-value="setTableLayout"
+          >
+            <option value="natural">{{ t('focus.tableLayoutNatural') }}</option>
+            <option value="fit">{{ t('focus.tableLayoutFit') }}</option>
+          </Select>
         </section>
         <section class="settings-row">
           <div>

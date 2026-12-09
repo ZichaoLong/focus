@@ -21,7 +21,13 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => { await browser?.close(); await server?.close(); rmSync(cacheDir, { recursive: true, force: true }); });
 
-async function openPage(width = 390, empty = false) {
+const proseTable = [
+  '| First column | Second column | Third column |',
+  '| --- | --- | --- |',
+  ...Array.from({ length: 5 }, () => `| ${'Wide table cell '.repeat(8)} | ${'More columns '.repeat(8)} | Last cell |`),
+].join('\n');
+
+async function openPage(width = 390, empty = false, markdown = proseTable) {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width, height: 844 } });
   page.setDefaultTimeout(15_000);
   const errors: string[] = [], submitted: string[] = [];
@@ -43,11 +49,7 @@ async function openPage(width = 390, empty = false) {
     role: 'assistant', no: 0, text: `Message ${i}\n\n${'A paragraph for checking the reading position. '.repeat(12)}` }));
   Object.assign(rows[0]!, { role: 'user', text: 'Start the inspection' });
   Object.assign(rows[38]!, { role: 'user', text: 'Inspect the latest table' });
-  rows[39]!.text = [
-    '| First column | Second column | Third column |',
-    '| --- | --- | --- |',
-    ...Array.from({ length: 5 }, () => `| ${'Wide table cell '.repeat(8)} | ${'More columns '.repeat(8)} | Last cell |`),
-  ].join('\n');
+  rows[39]!.text = markdown;
   await page.routeWebSocket('**/api/events?*', route => {
     socket = route;
     socket.onMessage(message => { if (message === 'ping') socket.send('pong'); });
@@ -238,6 +240,87 @@ it('keeps the history button in place while loading and opens an empty history',
     await history.click();
     await page.getByRole('dialog', { name: 'Prompt history' }).getByText('No prompts to display.').waitFor();
   } finally { release(); await page.close(); }
+}, 45_000);
+
+it('fits prose tables to the pane and scrolls wide tables locally across layouts and reading mode', async () => {
+  const columns = Array.from({ length: 16 }, (_, i) => `Column ${i + 1}`);
+  const quotedTable = [
+    `> | ${columns.join(' | ')} |`,
+    `> | ${columns.map(() => '---').join(' | ')} |`,
+    `> | ${columns.map(() => 'Measured value').join(' | ')} |`,
+  ].join('\n');
+  const formulaTable = [
+    '| Formula | Result |',
+    '| --- | --- |',
+    String.raw`| \(\mathrm{ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ}\) | End |`,
+  ].join('\n');
+  const { page, errors } = await openPage(1600, false, [proseTable, quotedTable, formulaTable].join('\n\n'));
+  try {
+    const prose = page.locator('.panes .table-node-wrapper').filter({ hasText: 'First column' });
+    const quoted = page.locator('.panes blockquote .table-node-wrapper');
+    const formula = page.locator('.panes .table-node-wrapper').filter({ hasText: 'Formula' });
+    const layout = page.getByRole('combobox', { name: 'Table layout' });
+    // Initial sync can replace a Markdown node. Scroll and measure the
+    // currently rendered table in the same browser turn.
+    const proseOverflow = () => prose.evaluate(el => {
+      el.scrollIntoView({ block: 'nearest' });
+      return el.scrollWidth - el.clientWidth;
+    });
+
+    await expect.poll(proseOverflow).toBeGreaterThan(1);
+    const naturalWidth = await prose.evaluate(el => el.clientWidth);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    expect(await layout.inputValue()).toBe('natural');
+    await layout.selectOption({ label: 'Fit to available width' });
+    await page.keyboard.press('Escape');
+    await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
+    expect(await prose.evaluate(el => el.clientWidth)).toBeGreaterThan(naturalWidth);
+    const insidePane = () => quoted.evaluate(el => {
+      el.scrollIntoView({ block: 'nearest' });
+      const wrapper = el.getBoundingClientRect();
+      const pane = el.closest('.panes')!.getBoundingClientRect();
+      return wrapper.left >= pane.left && wrapper.right <= pane.right;
+    });
+    expect(await insidePane()).toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const reading of [false, true]) {
+      if (reading) await page.locator('[data-reading-mode-toggle][aria-label="Enter reading mode"]:visible').click();
+      await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
+      expect(await prose.locator('tbody td .text-node').first().evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      })).toBeGreaterThan(1);
+      await formula.evaluate(el => el.scrollIntoView({ block: 'nearest' }));
+      await formula.locator('.katex').waitFor({ state: 'attached' });
+      for (const table of [quoted, formula]) {
+        const end = await table.evaluate(el => {
+          el.scrollIntoView({ block: 'nearest' });
+          el.scrollLeft = el.scrollWidth;
+          const lastColumn = el.querySelector('th:last-child')!.getBoundingClientRect();
+          const wrapper = el.getBoundingClientRect();
+          return { offset: el.scrollLeft, left: lastColumn.left - wrapper.left, right: lastColumn.right - wrapper.right };
+        });
+        expect(end.offset).toBeGreaterThan(0);
+        expect(end.left).toBeGreaterThanOrEqual(0);
+        expect(end.right).toBeLessThanOrEqual(1);
+      }
+      expect(await insidePane()).toBe(true);
+      expect(await page.locator('.panes').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    }
+
+    await page.getByRole('button', { name: 'Exit reading mode', exact: true }).click();
+    await page.reload();
+    await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
+    await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+    expect(await layout.inputValue()).toBe('fit');
+    await layout.selectOption({ label: 'Natural column widths' });
+    await page.keyboard.press('Escape');
+    await expect.poll(proseOverflow).toBeGreaterThan(1);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
 }, 45_000);
 
 it('keeps one Prompt history button across wide tables, resizing, reading and full-page editing', async () => {

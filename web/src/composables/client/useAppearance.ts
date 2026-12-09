@@ -1,6 +1,6 @@
 // apps/kimi-web/src/composables/client/useAppearance.ts
-// Appearance preferences (color scheme / accent / UI font size) and the
-// streaming "fast moon" spinner state. Pure local UI state: only touches
+// Appearance preferences and the streaming "fast moon" spinner state.
+// Pure local UI state: only touches
 // storage + the DOM, never rawState or the API. The values are module-level
 // singletons so the whole app shares one instance.
 
@@ -69,6 +69,9 @@ function applyUiFontSize(value: number): void {
 const colorScheme = ref<ColorScheme>(loadColorScheme());
 const accent = ref<Accent>(loadAccent());
 const uiFontSize = ref<number>(loadUiFontSize());
+const tableLayout = ref<'natural' | 'fit'>(
+  safeGetString(STORAGE_KEYS.tableLayout) === 'fit' ? 'fit' : 'natural',
+);
 
 watch(colorScheme, applyColorScheme, { immediate: true });
 watch(accent, applyAccent, { immediate: true });
@@ -90,6 +93,12 @@ function setUiFontSize(value: number): void {
   const next = clampUiFontSize(value);
   uiFontSize.value = next;
   safeSetString(STORAGE_KEYS.uiFontSize, String(next));
+}
+
+function setTableLayout(value: string): void {
+  if (value !== 'natural' && value !== 'fit') return;
+  tableLayout.value = value;
+  safeSetString(STORAGE_KEYS.tableLayout, value);
 }
 
 // CSS handles the moon frames; this only flips the spinner between normal and
@@ -150,10 +159,12 @@ export function useAppearance() {
     colorScheme,
     accent,
     uiFontSize,
+    tableLayout,
     fastMoon,
     setColorScheme,
     setAccent,
     setUiFontSize,
+    setTableLayout,
     resetFastMoon,
     recordMoonDelta,
   };

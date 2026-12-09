@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useAppearance } from '../../composables/client/useAppearance';
 import type { ChatTurn, ApprovalBlock, FilePreviewRequest, ToolCall as ToolCallData, ToolMedia, QueuedPromptView, TurnAttachment } from '../../types';
 import ToolCall from './ToolCall.vue';
 import ToolGroup from './ToolGroup.vue';
@@ -34,6 +35,7 @@ import {
 } from '../chatTurnRendering';
 
 const { t } = useI18n();
+const { tableLayout } = useAppearance();
 
 onUnmounted(() => {
   if (copiedTimer !== null) {
@@ -536,7 +538,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
   <!-- Chat bubbles: user turns are right-aligned soft-blue bubbles; assistant
        turns are left-aligned ordered semantic blocks with no role/name label.
        A derived thin line marks only a local work-to-reply transition. -->
-  <div ref="chatElement" class="chat">
+  <div ref="chatElement" class="chat" :data-table-layout="tableLayout">
     <div v-if="transcriptError" role="status" class="transcript-notice">
       <span>{{ t('conversation.transcriptError') }}</span>
       <button type="button" @click="emit('retryTranscript')">{{ t('conversation.retryTranscript') }}</button>
@@ -1132,9 +1134,15 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
 }
 
 /* ===================== Wide tables ===================== */
-/* 760px corresponds to --p-content-max. Container-query conditions cannot
+/* 760px corresponds to the pane's --read-max. Container-query conditions cannot
    reference CSS custom properties directly. */
 @container (min-width: 760px) {
+  .chat[data-table-layout="fit"] {
+    /* A nested table can borrow the space outside the reading column while
+       keeping the indentation of its own list or blockquote. */
+    --p-table-max: calc(100% + 100cqi - var(--read-max));
+  }
+
   /* markstream uses both content-visibility:auto and explicit contain:content
      in nested lists. Remove paint containment only on table ancestors so wide
      tables can escape the reading column, preserving layout containment. */

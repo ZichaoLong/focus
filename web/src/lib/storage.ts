@@ -31,6 +31,7 @@ export const STORAGE_KEYS = {
   sidebarCollapsed: 'kimi-web.sidebar-collapsed',
   sidebarWidth: 'kimi-web.sidebar-width',
   detailPanelWidth: 'focus-web.detail-panel-width',
+  tableLayout: 'focus-web.table-layout',
   turnWindowLimit: 'focus-web.turn-window-limit',
   activityFaviconEnabled: 'focus-web.activity-favicon-enabled',
   composerSendShortcut: 'focus-web.composer-send-shortcut',
