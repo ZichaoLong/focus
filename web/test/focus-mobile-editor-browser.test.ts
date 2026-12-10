@@ -242,22 +242,33 @@ it('keeps the history button in place while loading and opens an empty history',
   } finally { release(); await page.close(); }
 }, 45_000);
 
-it('fits prose tables to the pane and scrolls wide tables locally across layouts and reading mode', async () => {
+it('defaults to fit, caps desktop tables and scrolls wide content locally across layouts and reading mode', async () => {
+  const wideProse = [
+    '| Item | Details | Notes | Status | History | Next step |',
+    '| --- | --- | --- | --- | --- | --- |',
+    `| ${Array(6).fill('Wide table cell '.repeat(8)).join(' | ')} |`,
+  ].join('\n');
   const columns = Array.from({ length: 16 }, (_, i) => `Column ${i + 1}`);
   const quotedTable = [
     `> | ${columns.join(' | ')} |`,
     `> | ${columns.map(() => '---').join(' | ')} |`,
     `> | ${columns.map(() => 'Measured value').join(' | ')} |`,
   ].join('\n');
+  const mixedTable = [
+    '| Metric | Evaluation |',
+    '| --- | --- |',
+    String.raw`| Speed | Use \(v=s/t\). See [units](https://example.com/units). |`,
+  ].join('\n');
   const formulaTable = [
     '| Formula | Result |',
     '| --- | --- |',
-    String.raw`| \(\mathrm{ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ}\) | End |`,
+    String.raw`| \(\dfrac{w_1(x_1-\mu)^2+w_2(x_2-\mu)^2+w_3(x_3-\mu)^2+\cdots+w_n(x_n-\mu)^2}{w_1+w_2+w_3+\cdots+w_n}\) | End |`,
   ].join('\n');
-  const { page, errors } = await openPage(1600, false, [proseTable, quotedTable, formulaTable].join('\n\n'));
+  const { page, errors } = await openPage(1600, false, [wideProse, quotedTable, mixedTable, formulaTable].join('\n\n'));
   try {
-    const prose = page.locator('.panes .table-node-wrapper').filter({ hasText: 'First column' });
+    const prose = page.locator('.panes .table-node-wrapper').filter({ hasText: 'Next step' });
     const quoted = page.locator('.panes blockquote .table-node-wrapper');
+    const mixed = page.locator('.panes .table-node-wrapper').filter({ hasText: 'Metric' });
     const formula = page.locator('.panes .table-node-wrapper').filter({ hasText: 'Formula' });
     const layout = page.getByRole('combobox', { name: 'Table layout' });
     // Initial sync can replace a Markdown node. Scroll and measure the
@@ -266,32 +277,52 @@ it('fits prose tables to the pane and scrolls wide tables locally across layouts
       el.scrollIntoView({ block: 'nearest' });
       return el.scrollWidth - el.clientWidth;
     });
+    const proseWidth = () => prose.evaluate(el => el.getBoundingClientRect().width);
 
-    await expect.poll(proseOverflow).toBeGreaterThan(1);
-    const naturalWidth = await prose.evaluate(el => el.clientWidth);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    expect(await layout.inputValue()).toBe('natural');
-    await layout.selectOption({ label: 'Fit to available width' });
-    await page.keyboard.press('Escape');
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
     await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
-    expect(await prose.evaluate(el => el.clientWidth)).toBeGreaterThan(naturalWidth);
+    await settings.click();
+    expect(await layout.inputValue()).toBe('fit');
+    await layout.selectOption('natural');
+    await page.keyboard.press('Escape');
+    await expect.poll(proseOverflow).toBeGreaterThan(1);
+    await page.reload();
+    await expect.poll(proseOverflow).toBeGreaterThan(1);
+    await settings.click();
+    expect(await layout.inputValue()).toBe('natural');
+    await layout.selectOption('fit');
+    await page.keyboard.press('Escape');
     const insidePane = () => quoted.evaluate(el => {
       el.scrollIntoView({ block: 'nearest' });
       const wrapper = el.getBoundingClientRect();
       const pane = el.closest('.panes')!.getBoundingClientRect();
       return wrapper.left >= pane.left && wrapper.right <= pane.right;
     });
+    // At intermediate pane widths the blockquote's indentation limits its table.
+    await page.setViewportSize({ width: 1200, height: 844 });
+    await expect.poll(proseWidth).toBeLessThan(1040);
+    expect(await quoted.evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(await proseWidth());
     expect(await insidePane()).toBe(true);
 
-    await page.setViewportSize({ width: 390, height: 844 });
     for (const reading of [false, true]) {
       if (reading) await page.locator('[data-reading-mode-toggle][aria-label="Enter reading mode"]:visible').click();
+      await page.setViewportSize({ width: 1600, height: 844 });
+      await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
+      await expect.poll(proseWidth).toBe(1040);
+      expect(await mixed.evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(1040);
+      expect(await insidePane()).toBe(true);
+
+      await page.setViewportSize({ width: 390, height: 844 });
       await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
       expect(await prose.locator('tbody td .text-node').first().evaluate(el => {
         const range = document.createRange();
         range.selectNodeContents(el);
         return range.getClientRects().length;
       })).toBeGreaterThan(1);
+      await mixed.evaluate(el => el.scrollIntoView({ block: 'nearest' }));
+      await mixed.locator('.katex').waitFor({ state: 'attached' });
+      expect(await mixed.getByRole('link', { name: 'units' }).getAttribute('href')).toBe('https://example.com/units');
+      expect(await mixed.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await formula.evaluate(el => el.scrollIntoView({ block: 'nearest' }));
       await formula.locator('.katex').waitFor({ state: 'attached' });
       for (const table of [quoted, formula]) {
@@ -316,9 +347,6 @@ it('fits prose tables to the pane and scrolls wide tables locally across layouts
     await expect.poll(proseOverflow).toBeLessThanOrEqual(1);
     await page.getByRole('button', { name: 'Session settings', exact: true }).click();
     expect(await layout.inputValue()).toBe('fit');
-    await layout.selectOption({ label: 'Natural column widths' });
-    await page.keyboard.press('Escape');
-    await expect.poll(proseOverflow).toBeGreaterThan(1);
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 45_000);
@@ -336,11 +364,11 @@ it.each([0, 1])('shortens Chinese table rows at the same width with labels in co
   try {
     // Measure auto layout under exactly the same fit-mode width, padding and fonts.
     const native = await page.addStyleTag({ content: '.panes .table-node th { width: auto !important; }' });
-    await page.getByRole('button', { name: 'Session settings', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Table layout' }).selectOption('fit');
-    await page.keyboard.press('Escape');
-    const wrapper = page.locator('.panes .table-node-wrapper');
-    await wrapper.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    // Resizing can move the reply offscreen. Its row stays mounted while
+    // the table is virtualized, so bring the row back before measuring it.
+    const row = page.locator('[data-turn-id="turn-1:item:item-39:0"]');
+    const wrapper = row.locator('.table-node-wrapper');
+    await row.scrollIntoViewIfNeeded();
     await wrapper.locator('th[style*="--focus-table-column-width"]').first().waitFor({ state: 'attached' });
     const geometry = () => wrapper.evaluate((el, c) => {
       const table = el.querySelector('table')!;
@@ -364,8 +392,10 @@ it.each([0, 1])('shortens Chinese table rows at the same width with labels in co
     expect(after.height).toBeLessThan(before.height * 0.9);
 
     await page.setViewportSize({ width: 1280, height: 844 });
+    await row.scrollIntoViewIfNeeded();
     await expect.poll(async () => (await geometry()).width).toBeGreaterThan(after.width);
     await page.setViewportSize({ width: 390, height: 844 });
+    await row.scrollIntoViewIfNeeded();
     await expect.poll(geometry).toEqual(after);
 
     const handle = wrapper.getByRole('button', { name: 'Resize columns 1 and 2' });

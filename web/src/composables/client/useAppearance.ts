@@ -70,7 +70,7 @@ const colorScheme = ref<ColorScheme>(loadColorScheme());
 const accent = ref<Accent>(loadAccent());
 const uiFontSize = ref<number>(loadUiFontSize());
 const tableLayout = ref<'natural' | 'fit'>(
-  safeGetString(STORAGE_KEYS.tableLayout) === 'fit' ? 'fit' : 'natural',
+  safeGetString(STORAGE_KEYS.tableLayout) === 'natural' ? 'natural' : 'fit',
 );
 
 watch(colorScheme, applyColorScheme, { immediate: true });

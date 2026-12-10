@@ -1141,7 +1141,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
   .chat[data-table-layout="fit"] {
     /* A nested table can borrow the space outside the reading column while
        keeping the indentation of its own list or blockquote. */
-    --p-table-max: calc(100% + 100cqi - var(--read-max));
+    --chat-table-max: min(var(--p-table-max), 100% + 100cqi - var(--read-max));
   }
 
   /* markstream uses both content-visibility:auto and explicit contain:content
@@ -1161,7 +1161,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
     width: max-content;
     min-width: 100%;
     max-width: min(
-      var(--p-table-max),
+      var(--chat-table-max, var(--p-table-max)),
       calc(100cqi - var(--space-5) - var(--space-5))
     ) !important;
     transform: translateX(-50%);

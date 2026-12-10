@@ -35,10 +35,12 @@ ancestor paint containment clipping them. Preserve layout containment and render
 optimizations for other content; narrow screens continue to scroll within each table wrapper.
 
 Focus Web saves the **Table layout** preference in the browser for the current
-site. Normal and reading modes share this setting. The default, **Natural column
-widths**, sizes columns by content and wraps long text within cells. **Fit to
-available width** uses the current conversation pane's available width and wraps
-prose to fit. If many columns or an indivisible formula exceed that width, readers
+site. Normal and reading modes share this setting. With no saved preference,
+the default is **Fit to available width**, which wraps prose within the
+available conversation pane width. **Natural column widths** sizes columns by
+content and wraps long text within cells. In both modes the visible table area
+on wide screens is at most 1040 CSS pixels. Short tables can be narrower.
+If many columns or an indivisible formula exceed the available width, readers
 can scroll horizontally within the table to reach its last column.
 
 For settled text tables, **Fit to available width** allocates columns in memory
@@ -105,8 +107,9 @@ mixed inline table content and horizontal scrolling with long-reply rendering
 optimizations active.
 Include wide tables nested in lists and blockquotes: both edges must be visible
 or reachable by scrolling, rather than merely present in the DOM.
-Switch layouts through settings and check wrapping and local overflow after resizing
-the pane, entering reading mode and reloading.
+Check the initial fit layout and reload after switching layouts to verify the
+saved choice. Resize the pane in normal and reading modes to check the desktop
+width limit, narrow-screen text wrapping and local scrolling for wide tables.
 Check that a table with Chinese labels wrapping one character per line becomes
 shorter at the same total width and that its columns still resize manually.
 Also check complete cells around pipe-containing formulas, copied source,
