@@ -29,7 +29,10 @@ export function readingLimit(): number {
 
 function validBookmark(value: ReadingBookmark | null): boolean {
   return !!value && typeof value.turn === 'string' && typeof value.item === 'string'
-    && typeof value.anchor?.id === 'string' && Number.isFinite(value.anchor.offset) && Number.isFinite(value.anchor.scrollTop);
+    && typeof value.anchor?.id === 'string' && Number.isFinite(value.anchor.offset) && Number.isFinite(value.anchor.scrollTop)
+    && (value.anchor.chunk === undefined || typeof value.anchor.chunk === 'string')
+    && (value.anchor.node === undefined || (Number.isSafeInteger(value.anchor.node)
+      && value.anchor.node >= 0 && Number.isFinite(value.anchor.nodeOffset)));
 }
 
 function entries(): ThreadReading[] {

@@ -1,6 +1,7 @@
 <!-- apps/kimi-web/src/components/chat/ChatPane.vue -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue';
+import { replyNavigationKey } from './replyNavigation';
 import { useI18n } from 'vue-i18n';
 import { useAppearance } from '../../composables/client/useAppearance';
 import type { ChatTurn, ApprovalBlock, FilePreviewRequest, ToolCall as ToolCallData, ToolMedia, QueuedPromptView, TurnAttachment } from '../../types';
@@ -35,6 +36,7 @@ import {
 } from '../chatTurnRendering';
 
 const { t } = useI18n();
+const replyNavigation = inject(replyNavigationKey, null);
 const { tableLayout } = useAppearance();
 provide('focusFitChatTables', computed(() => tableLayout.value === 'fit'));
 
@@ -523,6 +525,11 @@ function onAttachmentClick(att: TurnAttachment): void {
   }
 }
 
+// Keep the Markdown source projection stable when the reply actions appear.
+function openMarkdownFile(target: FilePreviewRequest) {
+  emit('openFile', target);
+}
+
 function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }): boolean {
   const source = turnBlocks(turn)[block.sourceIndex];
   if (source?.kind === 'text' && source.reply?.state === 'complete') return false;
@@ -691,7 +698,8 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
             role="separator"
           />
           <div v-else-if="blk.kind === 'text' && blk.text" class="msg">
-            <Markdown :text="blk.text" :progressive="!!blk.reply" :streaming="isStreamingRenderBlock(turn, blk)" :open-file="(target) => emit('openFile', target)" />
+            <Markdown :text="blk.text" :progressive="!!blk.reply || !!turn.itemId"
+              :streaming="isStreamingRenderBlock(turn, blk)" :open-file="openMarkdownFile" />
           </div>
           <ToolGroup
             v-else-if="blk.kind === 'tool-stack'"
@@ -707,7 +715,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
           />
           <ToolCall v-else-if="blk.kind === 'tool'" :tool="blk.tool" :tool-diff-panel="toolDiffPanel" :tool-detail-available="toolDetailAvailable" :tool-detail-target="toolDetailTarget" @open-media="emit('openMedia', $event)" @open-file="emit('openFile', $event)" @open-tool-diff="emit('openToolDiff', $event)" @open-agent="emit('openAgent', $event)" />
         </template>
-        <div v-if="hasReplyTime(turn) || showAssistantActions(ti)" class="a-msg-ft">
+        <div v-if="hasReplyTime(turn) || showAssistantActions(ti) || replyNavigation?.has(turn.id)" class="a-msg-ft">
           <ReplyTime v-if="turn.reply" :reply="turn.reply" />
           <template v-if="showAssistantActions(ti)">
             <Tooltip :text="`${turn.durationMs} ms`">
@@ -721,6 +729,14 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
             >
               <Icon v-if="copiedTurn !== turn.id" name="copy" size="sm" />
               <Icon v-else name="check" size="sm" />
+            </button>
+          </template>
+          <template v-if="replyNavigation?.has(turn.id)">
+            <button type="button" class="a-cpbtn reply-action" @click="replyNavigation.go(turn.id, 'start')">
+              <Icon name="arrow-up" size="sm" />{{ t('conversation.replyStart') }}
+            </button>
+            <button type="button" class="a-cpbtn reply-action" aria-haspopup="dialog" @click="replyNavigation.open(turn.id)">
+              <Icon name="list" size="sm" />{{ t('conversation.replyOutline') }}
             </button>
           </template>
         </div>
@@ -1069,6 +1085,11 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
   opacity: 1;
   color: var(--color-accent);
   background: var(--hover);
+}
+.a-cpbtn.reply-action { gap: var(--space-1); font-size: var(--text-sm); opacity: 1; }
+@container (max-width: 374px) {
+  .a-msg-ft .reply-action :deep(svg) { display: none; }
+  .a-msg-ft .reply-action { padding-inline: var(--space-1); margin-inline: 0; }
 }
 .a-cpbtn svg {
   display: block;

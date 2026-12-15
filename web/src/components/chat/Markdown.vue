@@ -39,6 +39,7 @@ import { configureFocusMarkdown } from '../../lib/markdownParser';
 import { configureFilePreviewMarkdown } from '../../lib/markdownFilePreview';
 import { markdownChunks } from '../../lib/markdownChunks';
 import MarkdownChunk from './MarkdownChunk.vue';
+import { replyNavigationKey } from './replyNavigation';
 import MermaidViewer from './MermaidViewer.vue';
 import type { MermaidDiagram } from '../../lib/diagramViewport';
 import {
@@ -104,8 +105,6 @@ watch(
 );
 
 const final = computed(() => !props.streaming);
-const progressiveChunks = computed(() => props.progressive && !props.deferImages && !props.streaming && props.text.length >= 16_384
-  ? markdownChunks(rewriteImageSrcs(props.text ?? '')) : null);
 const filePathAliases = computed(() => collectFilePathAliases(props.text ?? ''));
 const renderPlan = computed(() => {
   // While a turn is actively streaming, never downgrade the code renderer:
@@ -114,9 +113,11 @@ const renderPlan = computed(() => {
   // highlighting) right in the "fast output" scenario this is meant to fix.
   // Plan for heaviness only once the turn has settled — already-loaded history
   // is never `streaming`, so the large/heavy-session case still gets `pre`.
-  if (props.streaming) return { codeRenderer: 'shiki' as const, codeFenceCount: 0, codeChars: 0 };
+  if (props.streaming) return { codeRenderer: 'shiki' as const, chunked: false };
   return markdownRenderPlan(props.text ?? '');
 });
+const progressiveChunks = computed(() => props.progressive && !props.deferImages && renderPlan.value.chunked
+  ? markdownChunks(rewriteImageSrcs(props.text ?? '')) : null);
 
 provide('focusMarkdownCodeRenderer', computed(() => renderPlan.value.codeRenderer));
 const fitChatTables = inject<Readonly<Ref<boolean>> | undefined>('focusFitChatTables', undefined);
@@ -135,11 +136,8 @@ const componentScope = computed(() => {
 // Code blocks follow the app colour scheme (shiki re-renders on flip).
 const isDark = useIsDark();
 
-// markstream's chat mode can batch nodes and defer offscreen nodes. Batching is
-// safe for settled history, but viewport deferral can leave individual code
-// blocks blank in our internal chat scroller when visibility events are missed
-// during a session/theme switch. Keep batching for history, but always mount the
-// actual nodes so every code block has at least its plain fallback immediately.
+// The transcript owns settled reply visibility, including bookmark landings.
+// An independent node window can stay at the tail until a manual scroll.
 const allowBatchRender = computed(() => !props.streaming);
 
 // ---------------------------------------------------------------------------
@@ -203,6 +201,13 @@ watch(
   (text) => queueImageResolution(text ?? ''),
   { immediate: true },
 );
+
+const navigation = inject(replyNavigationKey, null);
+if (navigation) watch([mdRef, progressiveChunks], ([root, chunks], _, cleanup) => {
+  if (!root || !chunks?.length) return;
+  const unregister = navigation.register(root, chunks);
+  if (unregister) cleanup(unregister);
+}, { flush: 'post' });
 
 function processFileLinks(): void {
   if (!mdRef.value || !props.openFile || props.streaming) return;
@@ -376,7 +381,8 @@ function copyDiff(code: string, idx: number): void {
 <template>
   <div ref="mdRef" class="md" @click="onFileLinkClick">
     <template v-if="progressiveChunks">
-      <MarkdownChunk v-for="(chunk, i) in progressiveChunks" :key="i" :index="i" :characters="chunk.characters" :lines="chunk.lines">
+      <MarkdownChunk v-for="(chunk, i) in progressiveChunks" :key="i" :index="i" :start="chunk.start"
+        :characters="chunk.characters" :lines="chunk.lines">
         <MarkdownRender :nodes="chunk.nodes" :custom-id="componentScope" :key="markdownRuntimeRevision"
           mode="chat" :code-renderer="renderPlan.codeRenderer" :is-dark="isDark"
           :code-block-light-theme="CODE_LIGHT_THEME" :code-block-dark-theme="CODE_DARK_THEME"
@@ -403,7 +409,7 @@ function copyDiff(code: string, idx: number): void {
         :final="final"
         :smooth-streaming="false"
         :batch-rendering="deferImages ? false : allowBatchRender"
-        :node-virtual="deferImages ? false : undefined"
+        :node-virtual="deferImages || (progressive && final) ? false : undefined"
         :defer-nodes-until-visible="false"
         @copy="copyCodeBlockFallback"
       />

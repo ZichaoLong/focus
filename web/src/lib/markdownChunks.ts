@@ -1,7 +1,27 @@
 import { getMarkdown, parseMarkdownToStructure, type BaseNode } from 'markstream-vue';
+import type { HeadingNode, ParsedNode } from 'stream-markdown-parser';
 import { configureFocusMarkdown } from './markdownParser';
 
-export interface MarkdownChunk { nodes: BaseNode[]; characters: number; lines: number }
+export interface ReplyHeading { node: number; level: number; title: string }
+export interface MarkdownChunk {
+  start: number;
+  nodes: BaseNode[];
+  headings: ReplyHeading[];
+  characters: number;
+  lines: number;
+}
+
+function headingText(nodes: ParsedNode[]): string {
+  return nodes.map(node => {
+    if ('children' in node && Array.isArray(node.children)) return headingText(node.children);
+    if (node.type === 'image') return 'alt' in node ? node.alt : '';
+    return node.type === 'inline_code' ? node.code : node.raw;
+  }).join('');
+}
+
+function newChunk(start: number): MarkdownChunk {
+  return { start, nodes: [], headings: [], characters: 0, lines: 0 };
+}
 
 /** Parse once with document-wide references, then group whole top-level nodes. */
 export function markdownChunks(source: string): MarkdownChunk[] {
@@ -22,15 +42,27 @@ export function markdownChunks(source: string): MarkdownChunk[] {
     }
   }
   const chunks: MarkdownChunk[] = [];
-  let chunk: MarkdownChunk = { nodes: [], characters: 0, lines: 0 };
-  for (const node of nodes) {
-    if (chunk.nodes.length && (chunk.characters + node.raw.length > 12_000 || chunk.nodes.length >= 24)) {
-      chunks.push(chunk); chunk = { nodes: [], characters: 0, lines: 0 };
+  let chunk = newChunk(0);
+  for (const [index, node] of nodes.entries()) {
+    const heading = node.type === 'heading' ? node as HeadingNode : null;
+    // Break near a natural boundary and leave room for the first body node.
+    const nextSize = heading ? nodes[index + 1]?.raw.length ?? 0 : 0;
+    if (chunk.nodes.length && (chunk.characters + node.raw.length + nextSize > 12_000
+      || chunk.nodes.length >= 24 || (heading && (chunk.nodes.length >= 12 || chunk.characters >= 6000)))) {
+      chunks.push(chunk);
+      chunk = newChunk(index);
+    }
+    if (heading) {
+      const title = headingText(heading.children).trim() || heading.text.trim();
+      if (title) chunk.headings.push({ node: index, level: heading.level, title });
     }
     preserveDiff(node);
     chunk.nodes.push(node);
     chunk.characters += node.raw.length;
-    chunk.lines += node.raw.split('\n').length;
+    // Allow for block gaps, heading margins, code headers and padded table cells.
+    const lines = node.raw.split('\n').length;
+    chunk.lines += lines + (heading || node.type === 'code_block' ? 1
+      : node.type === 'table' ? lines * 0.6 : 0.35);
   }
   if (chunk.nodes.length) chunks.push(chunk);
   return chunks;

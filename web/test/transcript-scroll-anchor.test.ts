@@ -80,6 +80,41 @@ describe('continuous transcript scroll anchors', () => {
     for (let i = 0; i < 5; i += 1) restoreTranscriptScrollAnchor(element, anchor);
     expect(pane.scrollTop).toBe(1020);
   });
+  it('restores a document node through row and chunk placeholders, regrouping and reflow', () => {
+    let nodeTop = 850;
+    const pane = { scrollTop: 870, getBoundingClientRect: () => ({ top: 0, bottom: 500 }), querySelectorAll: () => [row] };
+    const slot = { dataset: { nodeIndex: '3' },
+      getBoundingClientRect: () => ({ top: nodeTop - pane.scrollTop, bottom: nodeTop + 40 - pane.scrollTop, height: 40 }) };
+    const chunk = { childElementCount: 1, dataset: { transcriptChunk: '1', nodeStart: '12' },
+      querySelectorAll: () => [slot],
+      querySelector: (selector: string) => chunk.childElementCount && selector.endsWith('[data-node-index="3"]') ? slot : null,
+      getBoundingClientRect: () => ({ top: 600 - pane.scrollTop, bottom: 1600 - pane.scrollTop }) };
+    const row = { childElementCount: 1, dataset: { turnId: 'long' }, querySelectorAll: () => row.childElementCount ? [chunk] : [],
+      getBoundingClientRect: () => ({ top: 100 - pane.scrollTop, bottom: 1800 - pane.scrollTop }) };
+    const element = pane as unknown as HTMLElement;
+    const anchor = captureTranscriptScrollAnchor(element)!;
+    expect(anchor).toMatchObject({ chunk: '1', node: 15, offset: -270, nodeOffset: -20 });
+    const land = () => restoreTranscriptScrollAnchor(element, { ...anchor }, { landing: true, preserveScrollMotion: false });
+    pane.scrollTop = 0;
+    row.childElementCount = 0;
+    expect(land()).toBe(false);
+    expect(pane.scrollTop).toBe(100);
+    row.childElementCount = 1;
+    chunk.dataset.transcriptChunk = '2';
+    chunk.childElementCount = 0;
+    expect(land()).toBe(false);
+    expect(pane.scrollTop).toBe(600);
+    chunk.childElementCount = 1;
+    nodeTop += 170;
+    expect(land()).toBe(true);
+    expect(pane.scrollTop).toBe(1040);
+    const current = captureTranscriptScrollAnchor(element)!;
+    pane.scrollTop += 12;
+    nodeTop += 50;
+    restoreTranscriptScrollAnchor(element, current);
+    expect(pane.scrollTop).toBe(1102);
+  });
+
   it('lets gestures over overflowing text reach the transcript but respects scrollable code blocks', () => {
     const element = { scrollTop: 0, clientHeight: 255, scrollHeight: 259 } as HTMLElement;
     let overflowY = 'visible';

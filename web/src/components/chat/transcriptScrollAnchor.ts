@@ -1,4 +1,26 @@
-export interface TranscriptScrollAnchor { id: string; chunk?: string; group?: boolean; offset: number; scrollTop: number }
+export interface TranscriptScrollAnchor {
+  id: string;
+  chunk?: string;
+  group?: boolean;
+  offset: number;
+  scrollTop: number;
+  /** Document-wide top-level index, with a chunk offset for older readers. */
+  node?: number;
+  nodeOffset?: number;
+}
+
+const REPLY_NODES = ':scope > .markdown-renderer > .node-slot[data-node-index]';
+
+/** Match only top-level slots. Nested renderers reuse local indices. */
+export function firstReplyNode(chunk: HTMLElement, top: number) {
+  if (chunk.dataset.nodeStart === undefined) return;
+  for (const slot of chunk.querySelectorAll<HTMLElement>(REPLY_NODES)) {
+    const box = slot.getBoundingClientRect();
+    if (box.bottom > top && box.height > 0) {
+      return { node: Number(chunk.dataset.nodeStart) + Number(slot.dataset.nodeIndex), nodeOffset: box.top - top };
+    }
+  }
+}
 
 export function isTranscriptRowPinned(element: HTMLElement): boolean {
   const document = element.ownerDocument;
@@ -38,7 +60,7 @@ export function captureTranscriptScrollAnchor(pane: HTMLElement): TranscriptScro
       for (const chunk of row.querySelectorAll<HTMLElement>('[data-transcript-chunk]')) {
         const chunkBox = chunk.getBoundingClientRect();
         if (chunkBox.bottom > viewport.top && chunkBox.top < viewport.bottom) {
-          return { id: row.dataset.turnId!, chunk: chunk.dataset.transcriptChunk!,
+          return { id: row.dataset.turnId!, chunk: chunk.dataset.transcriptChunk!, ...firstReplyNode(chunk, viewport.top),
             offset: chunkBox.top - viewport.top, scrollTop: pane.scrollTop };
         }
       }
@@ -49,7 +71,7 @@ export function captureTranscriptScrollAnchor(pane: HTMLElement): TranscriptScro
 }
 
 export function restoreTranscriptScrollAnchor(pane: HTMLElement, anchor: TranscriptScrollAnchor,
-  options: { preserveScrollMotion?: boolean } = {}): boolean {
+  options: { preserveScrollMotion?: boolean; landing?: boolean; end?: boolean } = {}): boolean {
   let row = [...pane.querySelectorAll<HTMLElement>('.turn-anchor[data-turn-id]')]
     .find(element => element.dataset.turnId === anchor.id);
   const box = row?.getBoundingClientRect();
@@ -62,18 +84,36 @@ export function restoreTranscriptScrollAnchor(pane: HTMLElement, anchor: Transcr
     else return false;
   }
   if (!row) return false;
-  const target = anchor.chunk === undefined ? row : [...row.querySelectorAll<HTMLElement>('[data-transcript-chunk]')]
-    .find(element => element.dataset.transcriptChunk === anchor.chunk);
-  if (!target) return false;
+  const node = anchor.node;
+  const grouped = anchor.chunk !== undefined || node !== undefined;
+  const chunks = grouped ? [...row.querySelectorAll<HTMLElement>('[data-transcript-chunk]')] : [];
+  const chunk = node === undefined ? chunks.find(el => el.dataset.transcriptChunk === anchor.chunk)
+    : chunks.findLast(el => Number(el.dataset.nodeStart) <= node);
+  if (grouped && !chunk && !options.landing) return false;
+  const target = chunk ?? row;
+  const slot = chunk && node !== undefined
+    ? chunk.querySelector<HTMLElement>(`${REPLY_NODES}[data-node-index="${node - Number(chunk.dataset.nodeStart)}"]`)
+    : null;
   const top = pane.scrollTop;
-  const offset = target.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  const viewport = pane.getBoundingClientRect();
+  const bounds = target.getBoundingClientRect();
+  const offset = bounds.top - viewport.top;
+  const nodeOffset = slot ? slot.getBoundingClientRect().top - viewport.top : undefined;
+  // Cold rows and chunks initially have only an estimated height. Bring that
+  // placeholder into view first, then land the requested node after mount.
+  const pending = options.landing && (chunk ? !chunk.childElementCount : !row.childElementCount);
+  let correction = offset - anchor.offset;
+  if (pending) correction = offset;
+  else if (options.end) correction = bounds.bottom - viewport.bottom + 8;
+  else if (nodeOffset !== undefined && anchor.nodeOffset !== undefined) correction = nodeOffset - anchor.nodeOffset;
   // Compare content coordinates: viewport movement from touch/inertia is not
   // layout movement and must never be pulled back to an old screen offset.
   // The owning pane disables native anchoring while using this correction.
   const motion = options.preserveScrollMotion === false ? 0 : top - anchor.scrollTop;
-  const delta = offset - anchor.offset + motion;
+  const delta = correction + motion;
   if (Math.abs(delta) > 0.5) pane.scrollTop += delta;
   anchor.offset = offset - (pane.scrollTop - top);
+  if (nodeOffset !== undefined) anchor.nodeOffset = nodeOffset - (pane.scrollTop - top);
   anchor.scrollTop = pane.scrollTop;
-  return true;
+  return !pending;
 }

@@ -3,7 +3,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue';
 import { markdownChunkHeightsKey } from '../../composables/markdownChunkHeights';
 import { observeTranscriptVisibility } from './transcriptVisibility';
 
-const props = defineProps<{ index: number; characters: number; lines: number }>();
+const props = defineProps<{ index: number; start: number; characters: number; lines: number }>();
 const heights = inject(markdownChunkHeightsKey, new Map<number, number>());
 const element = ref<HTMLElement | null>(null);
 const visible = ref(typeof IntersectionObserver === 'undefined');
@@ -42,7 +42,7 @@ onMounted(() => {
 onBeforeUnmount(() => { measure(); stopVisibility?.(); resize?.disconnect(); });
 </script>
 <template>
-  <div ref="element" class="markdown-chunk" :data-transcript-chunk="index"
+  <div ref="element" class="markdown-chunk" :data-transcript-chunk="index" :data-node-start="start"
     :style="visible ? undefined : { height: `${height ?? estimate}px` }">
     <slot v-if="visible" />
   </div>

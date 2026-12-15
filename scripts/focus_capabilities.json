@@ -1300,6 +1300,14 @@
           "symbol": "markdownChunks"
         },
         {
+          "path": "web/src/lib/markdownPerformance.ts",
+          "symbol": "markdownRenderPlan"
+        },
+        {
+          "path": "web/src/components/chat/replyNavigation.ts",
+          "symbol": "provideReplyNavigation"
+        },
+        {
           "path": "bot/web_runtime/transcript_budget.py",
           "symbol": "bound_transcript_items"
         },

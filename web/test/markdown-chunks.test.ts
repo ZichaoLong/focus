@@ -3,6 +3,8 @@ import { createSSRApp, h } from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { createI18n } from 'vue-i18n';
 import { markdownChunks } from '../src/lib/markdownChunks';
+import { markdownRenderPlan } from '../src/lib/markdownPerformance';
+import { replyOutline } from '../src/components/chat/replyNavigation';
 import Markdown from '../src/components/chat/Markdown.vue';
 
 function flatten(nodes: unknown[]): Record<string, unknown>[] {
@@ -16,6 +18,53 @@ function flatten(nodes: unknown[]): Record<string, unknown>[] {
 const padding = Array.from({ length: 60 }, (_, i) => `段落 ${i} ${'内容 '.repeat(80)}`).join('\n\n');
 
 describe('progressive reply Markdown', () => {
+  it('admits dense replies without counting fenced headings or switching highlighters prematurely', () => {
+    const code = '   ~~~text\r\n# example\r\n   ~~~~\r\n';
+    for (const [part, limit] of [['x', 16_384], ['line\n', 400], ['## title\n', 20], ['title\n===\n', 20], [code, 16]] as const) {
+      expect(markdownRenderPlan(part.repeat(limit - 1)).chunked).toBe(false);
+      expect(markdownRenderPlan(part.repeat(limit))).toMatchObject({ chunked: true, codeRenderer: 'shiki' });
+    }
+    expect(markdownRenderPlan(code.repeat(32))).toMatchObject({ codeFenceCount: 32, codeRenderer: 'pre' });
+    expect(markdownRenderPlan('~~~~\n' + '# heading\n~~~\n'.repeat(30) + '~~~~')).toMatchObject({
+      codeFenceCount: 1, chunked: false,
+    });
+  });
+
+  it('indexes real headings once and keeps repeated and skipped levels in source order', () => {
+    const source = ['Intro', '## **Root**', '#### [Child](https://example.com)', '~~~\n## fake\n~~~',
+      '### Child', '## Root', 'Section\n-------', 'Body'].join('\n\n');
+    const chunks = markdownChunks(source);
+    const outline = replyOutline(chunks.flatMap(chunk => chunk.headings));
+    expect(outline.map(entry => [entry.title, entry.node, entry.depth, entry.parent?.node])).toEqual([
+      ['Root', 1, 0, undefined], ['Child', 2, 1, 1], ['Child', 4, 1, 1],
+      ['Root', 5, 0, undefined], ['Section', 6, 0, undefined],
+    ]);
+    expect(outline.filter(entry => entry.hasChildren).map(entry => entry.node)).toEqual([1]);
+  });
+
+  it('moves a heading with its paragraph, bounds groups and leaves large single structures intact', () => {
+    const prefix = 'paragraph\n\n'.repeat(23);
+    const chunks = markdownChunks(prefix + '## Details\n\nbody\n\n' + padding);
+    expect(chunks[1]?.start).toBe(23);
+    expect(chunks[1]?.nodes.slice(0, 2).map(node => node.type)).toEqual(['heading', 'paragraph']);
+    expect(chunks.every(chunk => chunk.nodes.length <= 24)).toBe(true);
+    const single = markdownChunks('| a | b |\n| --- | --- |\n' + '| aaa | bbb |\n'.repeat(1200)
+      + '\n' + '- a long list entry\n'.repeat(800));
+    expect(single.map(chunk => chunk.nodes.map(node => node.type))).toEqual([['table'], ['list']]);
+  });
+
+  it('keeps dense live output outside the settled reply window and shows every diff line', async () => {
+    const diff = Array.from({ length: 75 }, (_, i) => `+line ${i}`).join('\n');
+    const text = '## Heading\n\n'.repeat(20) + '~~~diff\n' + diff + '\n~~~';
+    const app = createSSRApp({ render: () => h(Markdown, { text, progressive: true, streaming: true }) });
+    app.use(createI18n({ legacy: false, locale: 'en', messages: { en: {} } }));
+    app.provide('resolveImage', undefined);
+    const html = await renderToString(app);
+    expect(html).not.toContain('data-transcript-chunk');
+    expect(html).toContain('line 38');
+    expect(html).toContain('line 74');
+  });
+
   it('keeps document references, nested lists, table math and complete fences across groups', () => {
     const table = String.raw`| A | B |
 | --- | --- |

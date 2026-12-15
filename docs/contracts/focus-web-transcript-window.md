@@ -176,7 +176,7 @@ This is separate from whole-turn duration. Untimed historical replies have no in
 Intermediate and final replies share a left-aligned, borderless footer for the timestamp and
 whole-message copy icon, in normal/reading modes and desktop/mobile layouts. They appear side
 by side by default. Expanded time details occupy a separate row below, leaving the compact
-time label and copy control in place. Untimed replies retain only their existing copy action.
+time label and copy control in place. Untimed replies omit the time label.
 Generating timestamps continue updating; copy availability follows its existing conditions.
 
 Prose loads whole with its page, without a separate reply-full request or reply LRU. Live text
@@ -185,13 +185,26 @@ Visible reasoning is fully expanded in the main scroll container, without a five
 window or automatic folding. Legacy presentation is unchanged. Copy/refill use complete loaded
 prose, while timestamps continue to follow actual per-item lifecycle metadata.
 
-Complete Markdown of at least 16384 characters is parsed once with shared configuration, then grouped by whole top-level
-structures (target 12000 characters, at most 24 top-level nodes) for viewport mounting. One
-table, list, formula or code block may exceed this target rather than split its grammar.
-Document-wide references remain available; diff fences show every original addition/deletion.
+Settled paginated replies qualify for long-reply presentation at 16384 characters, 400 lines,
+20 Markdown headings outside fences or 16 closed code fences. A lightweight scan determines eligibility.
+The shared Markdown parser parses the document once and groups whole top-level structures
+(target 12000 characters, at most 24 nodes) for viewport mounting. Prefer section boundaries and
+keep headings with their following content. An individual table, list, formula or code block
+can exceed the target. Document-wide references remain available. Diff fences show every original addition/deletion.
 Offscreen groups use measured heights retained by the bounded transcript row. Visible groups
 participate in the existing scroll anchor, whose single owner preserves touch/inertia motion.
 Without IntersectionObserver, the complete reply renders.
+Transcript rows and optional chunks own visibility for settled paginated replies. The renderer's
+independent node window is disabled for these replies.
+
+Long replies offer “Read from start” and “Reply outline” in the footer. While reading within a
+long reply, at most one floating outline button targets the current reply. Normal and reading modes
+use the same on-demand dialog and retain the full reading width. The outline reuses parsed
+top-level headings, reflects their hierarchy, expands the current ancestors and distinguishes
+duplicate headings by position. Section jumps land directly at their nodes. Even without headings,
+the start (including introductory prose) and end of the reply are reachable. Navigation uses
+loaded data and leaves Prompt history, search, copy and export scopes unchanged. Generation
+completion never forces a jump to the beginning.
 
 Transcript rows and long-reply chunks share intersection delivery in `transcriptVisibility.ts`.
 For each target, the newest timestamp in a notification batch determines visibility. While

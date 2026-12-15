@@ -27,7 +27,7 @@ const proseTable = [
   ...Array.from({ length: 5 }, () => `| ${'Wide table cell '.repeat(8)} | ${'More columns '.repeat(8)} | Last cell |`),
 ].join('\n');
 
-async function openPage(width = 390, empty = false, markdown = proseTable) {
+async function openPage(width = 390, empty = false, markdown = proseTable, earlierReply?: string) {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width, height: 844 } });
   page.setDefaultTimeout(15_000);
   const errors: string[] = [], submitted: string[] = [];
@@ -49,7 +49,12 @@ async function openPage(width = 390, empty = false, markdown = proseTable) {
     role: 'assistant', no: 0, text: `Message ${i}\n\n${'A paragraph for checking the reading position. '.repeat(12)}` }));
   Object.assign(rows[0]!, { role: 'user', text: 'Start the inspection' });
   Object.assign(rows[38]!, { role: 'user', text: 'Inspect the latest table' });
-  rows[39]!.text = markdown;
+  function installReply(index: number, text: string) {
+    const row = rows[index]!, reply = { state: 'complete', completedAtMs: 1_790_550_000_000 };
+    Object.assign(row, { text, reply, blocks: [{ kind: 'text', itemId: row.itemId, text, reply }] });
+  }
+  installReply(39, markdown);
+  if (earlierReply) installReply(37, earlierReply);
   await page.routeWebSocket('**/api/events?*', route => {
     socket = route;
     socket.onMessage(message => { if (message === 'ping') socket.send('pong'); });
@@ -65,8 +70,9 @@ async function openPage(width = 390, empty = false, markdown = proseTable) {
     else if (path === '/api/threads') payload = { runtime_epoch: 'epoch-1', revision, scope: query.get('scope') ?? 'global', archived: false, limit: 100, truncated: false, threads: empty ? [] : [source] };
     else if (path.endsWith('/transcript')) payload = { runtime_epoch: 'epoch-1', revision, thread_id: 'thread-1', turn_id: query.get('turn_id'),
       view: query.get('view') ?? 'transcript', target_pending: false,
-      turns: query.get('view') === 'prompts' ? rows.filter(row => row.role === 'user') : rows,
-      older_cursor: null, newer_cursor: null, full_text: null };
+      turns: query.get('view') === 'prompts' ? rows.filter(row => row.role === 'user')
+        : query.has('item_id') ? rows.slice(rows.findIndex(row => row.itemId === query.get('item_id'))) : rows,
+      older_cursor: query.has('item_id') ? 'older-page' : null, newer_cursor: null, full_text: null };
     else if (path.endsWith('/prompt')) {
       const body = request.postDataJSON(); submitted.push(body.text);
       payload = { thread_id: 'thread-1', mutation_id: body.mutation_id, client_user_message_id: `focus-web:${body.mutation_id}`,
@@ -545,3 +551,159 @@ it('restores durable mobile presentation after stale Web Storage and honors dele
       afterClear: [null, null], isolated: null });
   } finally { await page.close(); }
 });
+
+const latestReply = '[data-turn-id="turn-1:item:item-39:0"]';
+function longDocument(prefix = 'Section') {
+  return ['A short introduction.', ...Array.from({ length: 15 }, (_, i) => [
+    `## ${prefix} ${i + 1}`, 'The same section introduction.', '### Details',
+    ...Array.from({ length: 5 }, (_, n) => `Paragraph ${i}.${n} ${'说明 '.repeat(19)}`),
+    '#### Example', '~~~text\n# Not a heading\nexample\n~~~', '### Results',
+    '| A | B |\n| --- | --- |\n| First | Second |', 'See the [guide](https://example.com).',
+  ].join('\n\n')), 'Last paragraph.'].join('\n\n');
+}
+
+async function visibleText(page: Page, selector: string, text: string) {
+  return page.locator(selector).filter({ hasText: text }).evaluateAll(els => {
+    const pane = document.querySelector('.panes')!.getBoundingClientRect();
+    return els.some(el => {
+      const box = el.getBoundingClientRect();
+      return box.bottom > pane.top && box.top < pane.bottom && box.height > 0;
+    });
+  });
+}
+
+it.each([true, false])('restores a long reply from a cold mid-message bookmark (chunked=%s)', async chunked => {
+  const count = chunked ? 260 : 185;
+  const source = Array.from({ length: count }, (_, n) => `Paragraph ${n} ${'words '.repeat(10)}`).join('\n\n');
+  const { page, errors } = await openPage(1440, false, source);
+  try {
+    await expect.poll(() => visibleText(page, latestReply + ' p', `Paragraph ${count - 1} `)).toBe(true);
+    const mid = await page.evaluate((id) => {
+      const row = document.querySelector<HTMLElement>('[data-turn-id="' + id + '"]')!;
+      const chunks = row.querySelectorAll<HTMLElement>('.markdown-chunk');
+      const chunk = chunks[Math.floor(chunks.length / 2)];
+      const offset = chunk ? -100 : -Math.floor(row.offsetHeight * 0.45);
+      return { id, chunk: chunk?.dataset.transcriptChunk, offset, scrollTop: 1 };
+    }, 'turn-1:item:item-39:0');
+    expect(!!mid.chunk).toBe(chunked);
+    await page.addInitScript(anchor => {
+      sessionStorage.setItem('focus-web.thread-reading.v1', JSON.stringify([{
+        thread: 'thread-1', reading: false, bookmark: { turn: 'turn-1', item: 'item-39', anchor },
+      }]));
+    }, mid);
+    await page.reload();
+    await expect.poll(() => page.evaluate(({ id, chunk, offset }) => {
+      const row = document.querySelector<HTMLElement>('[data-turn-id="' + id + '"]');
+      const target = chunk ? row?.querySelector('[data-transcript-chunk="' + chunk + '"]') : row;
+      const pane = document.querySelector('.panes')?.getBoundingClientRect();
+      if (!target || !pane || Math.abs(target.getBoundingClientRect().top - pane.top - offset) > 2) return false;
+      return [...target.querySelectorAll('p')].some(p => {
+        const b = p.getBoundingClientRect();
+        return b.top < pane.bottom && b.bottom > pane.top && p.textContent?.includes('Paragraph');
+      });
+    }, mid), { timeout: 8000 }).toBe(true);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 40_000);
+
+it('keeps copying and outline navigation local to each reply, including prose without headings', async () => {
+  const prose = Array.from({ length: 220 }, (_, n) => `Plain paragraph ${n} ${'words '.repeat(8)}end.`).join('\n\n');
+  const { page, errors } = await openPage(390, false, prose, longDocument('Earlier'));
+  try {
+    const row = page.locator(latestReply);
+    const earlier = '[data-turn-id="turn-1:item:item-37:0"]';
+    const dialog = page.getByRole('dialog', { name: 'Reply outline' });
+    const trigger = page.locator('.reply-outline-trigger');
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain paragraph 219 ')).toBe(true);
+    expect(await page.locator('.panes.is-following').count()).toBe(1);
+    expect(await trigger.count()).toBe(0);
+    expect(await row.locator('p').count()).toBeLessThan(220);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async (text: string) => { Object.assign(window, { copied: text }); },
+      } });
+    });
+    await row.locator('button.a-cpbtn:not(.reply-action)').click();
+    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(prose);
+    await row.getByRole('button', { name: 'Reply outline' }).click();
+    await dialog.getByRole('button', { name: 'End of reply' }).waitFor();
+    expect(await dialog.locator('.section-title').count()).toBe(0);
+    await dialog.getByRole('button', { name: 'Read from start' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain paragraph 0 ')).toBe(true);
+    await page.locator('.panes').hover();
+    await page.mouse.wheel(0, -450);
+    await expect.poll(() => visibleText(page, earlier + ' p', 'Last paragraph.')).toBe(true);
+    await page.locator(earlier).getByRole('button', { name: 'Reply outline' }).click();
+    await dialog.getByRole('button', { name: 'Earlier 5', exact: true }).click();
+    await expect.poll(() => visibleText(page, earlier + ' h2', 'Earlier 5')).toBe(true);
+    await trigger.click();
+    expect(await dialog.locator('[aria-current=location]').textContent()).toContain('Earlier 5');
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 40_000);
+
+it('navigates a long reply across widths and restores the selected section after reload', async () => {
+  const documentText = longDocument();
+  expect(documentText.length).toBeLessThan(16_384);
+  const { page, errors, submitted } = await openPage(390, false, documentText);
+  try {
+    const row = page.locator(latestReply);
+    const dialog = page.getByRole('dialog', { name: 'Reply outline' });
+    const trigger = page.locator('.reply-outline-trigger');
+    const start = row.getByRole('button', { name: 'Read from start' });
+    const waitFor = (tag: string, label: string) => expect.poll(
+      () => visibleText(page, latestReply + ' ' + tag, label), { timeout: 8000 },
+    ).toBe(true);
+    await waitFor('p', 'Last paragraph.');
+    expect(await row.locator('.markdown-chunk').count()).toBeGreaterThan(5);
+    expect(await row.locator('h2').count()).toBeLessThan(15);
+    await start.click();
+    await waitFor('p', 'A short introduction.');
+    await trigger.click();
+    expect(await dialog.getByText('Not a heading', { exact: false }).count()).toBe(0);
+    expect(await dialog.locator('.section-title').count()).toBe(15);
+    await dialog.getByRole('button', { name: 'Expand Section 8', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Details', exact: true }).click();
+    await waitFor('p', 'Paragraph 7.0');
+    await trigger.click();
+    expect(await dialog.locator('[aria-current=location]').textContent()).toContain('Details');
+    expect(await dialog.getByRole('button', { name: 'Collapse Section 8' }).isVisible()).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.locator('.panes.restoring-bookmark').waitFor({ state: 'hidden' });
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('focus-web.thread-reading.v1')!)
+      ?.find((r: { thread: string }) => r.thread === 'thread-1')?.bookmark?.anchor?.node)).toBeTypeOf('number');
+    await page.reload();
+    await waitFor('p', 'Paragraph 7.0');
+
+    for (const reading of [false, true]) {
+      if (reading) await page.locator('[data-reading-mode-toggle][aria-label="Enter reading mode"]:visible').click();
+      for (const width of [320, 390, 768, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 844 });
+        await trigger.click();
+        expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await dialog.getByRole('button', { name: 'Section 14', exact: true }).click();
+        await waitFor('h2', 'Section 14');
+        await trigger.click();
+        await dialog.getByRole('button', { name: 'Read from start' }).click();
+        await waitFor('p', 'A short introduction.');
+      }
+    }
+    await trigger.click();
+    await dialog.getByRole('button', { name: 'Section 15', exact: true }).click();
+    await waitFor('h2', 'Section 15');
+    await start.click();
+    await waitFor('p', 'A short introduction.');
+    await trigger.click();
+    await dialog.getByRole('button', { name: 'End of reply' }).click();
+    await waitFor('p', 'Last paragraph.');
+    await trigger.waitFor({ state: 'hidden' });
+    await row.getByRole('button', { name: 'Reply outline' }).click();
+    await dialog.getByRole('button', { name: 'Section 9', exact: true }).click();
+    await waitFor('p', 'Paragraph 8.0');
+    await page.locator('.panes').hover();
+    await page.mouse.wheel(0, -600);
+    await expect.poll(() => page.locator('.panes.restoring-bookmark').count()).toBe(0);
+    expect(submitted).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 90_000);

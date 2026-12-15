@@ -1,6 +1,8 @@
 <!-- apps/kimi-web/src/components/chat/ConversationPane.vue -->
 <script setup lang="ts">
 import { threadReading, saveReadingBookmark } from './readingBookmark';
+import { provideReplyNavigation } from './replyNavigation';
+import ReplyOutline from './ReplyOutline.vue';
 import { toolGroupFor, canScrollVertically, captureTranscriptScrollAnchor, restoreTranscriptScrollAnchor, type TranscriptScrollAnchor } from './transcriptScrollAnchor';
 import type { SummaryExportRequest } from '../../types';
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch, type ComponentPublicInstance } from 'vue';
@@ -580,6 +582,24 @@ function handleComposerDraftState(hasDraft: boolean): void {
 // ---------------------------------------------------------------------------
 
 const panesRef = ref<HTMLElement | null>(null);
+const following = ref(true);
+const replyTopInset = () => props.readingMode ? 8 : 54;
+const replyNavigation = provideReplyNavigation(panesRef, following, replyTopInset, async (id, target) => {
+  const fence = claimOrdinaryScrollAuthority();
+  props.cancelTailContext?.();
+  abandonScrollbarDrag();
+  historyAutoLoadArmed.value = false;
+  await nextTick(); // let the closing dialog restore focus first
+  const pane = fence.pane;
+  if (!pane || !scrollWriteFenceIsCurrent(fence) || !replyNavigation.has(id)) return;
+  const inset = replyTopInset();
+  const anchor: TranscriptScrollAnchor = { id, offset: inset, scrollTop: pane.scrollTop };
+  if (typeof target === 'number') {
+    anchor.node = target;
+    anchor.nodeOffset = inset;
+  }
+  beginLanding(pane, anchor, target === 'end');
+});
 const dockRef = ref<HTMLElement | null>(null);
 const panesScrollbarWidth = ref(0);
 const dockHeight = ref(0);
@@ -635,7 +655,6 @@ function bindChatDock(el: RefArg): void {
 void bindChatPane;
 void bindChatDock;
 
-const following = ref(true);
 const showPill = ref(false);
 // Automatic page loads require an explicit user direction.
 // `following=false` also describes Prompt/search navigation and therefore
@@ -658,16 +677,39 @@ function savedPosition() { return props.threadBookmarks && props.sessionId ? thr
 let bookmark = savedPosition();
 // During a cold landing the Markdown layout can grow after the first scroll
 // hits its limit. Keep the requested offset until layout settles or input wins.
-const landingAnchor = ref<TranscriptScrollAnchor | null>(null);
+const landingAnchor = ref<(TranscriptScrollAnchor & { end?: boolean }) | null>(null);
 let landingTimer: ReturnType<typeof setTimeout> | undefined;
+let landingDeadline = 0;
+let landingReady = false;
+function finishLanding() {
+  landingAnchor.value = null;
+  const pane = panesRef.value;
+  if (!pane) return;
+  transcriptAnchor = captureTranscriptScrollAnchor(pane);
+  reportTranscriptViewport();
+  if (landingReady) checkpointReading();
+}
+function beginLanding(pane: HTMLElement, anchor: TranscriptScrollAnchor, end = false) {
+  bookmark = null;
+  following.value = false;
+  landingAnchor.value = { ...anchor, end };
+  landingDeadline = performance.now() + 8000;
+  landBookmark(pane);
+  reportTranscriptViewport();
+}
 function landBookmark(pane: HTMLElement): boolean {
   if (!landingAnchor.value) return false;
   const anchor = { ...landingAnchor.value };
-  if (!restoreTranscriptScrollAnchor(pane, anchor, { preserveScrollMotion: false })) return false;
+  landingReady = restoreTranscriptScrollAnchor(pane, anchor, {
+    preserveScrollMotion: false, landing: true, end: anchor.end,
+  });
   transcriptAnchor = anchor;
   lastScrollTop = pane.scrollTop;
+  showPill.value = distanceFromBottom() > BOTTOM_THRESHOLD;
   clearTimeout(landingTimer);
-  landingTimer = setTimeout(() => { landingAnchor.value = null; }, 600);
+  // Layout/visibility observers drive subsequent passes, never a polling loop.
+  const remaining = landingDeadline - performance.now();
+  landingTimer = setTimeout(finishLanding, landingReady ? Math.min(600, remaining) : remaining);
   return true;
 }
 let savingBookmark: ReturnType<typeof setTimeout> | undefined;
@@ -675,9 +717,11 @@ function checkpointReading(): void {
   clearTimeout(savingBookmark);
   savingBookmark = undefined;
   const pane = panesRef.value;
-  if (!props.threadBookmarks || !pane || (!props.composerSessionId && !props.savedTranscript) || !props.sessionId || !props.turns.length || props.sessionLoading || bookmark || landingAnchor.value) return;
+  if (!props.threadBookmarks || !pane || (!props.composerSessionId && !props.savedTranscript) || !props.sessionId || !props.turns.length || props.sessionLoading || bookmark) return;
+  // A reload can precede the settling timer. Never persist an estimated placeholder.
+  if (landingAnchor.value && !landingReady) return;
   if (following.value && !props.hasNewerMessages) { saveReadingBookmark(props.sessionId, null); return; }
-  const anchor = currentTranscriptAnchor(pane);
+  const anchor = landingAnchor.value ? captureTranscriptScrollAnchor(pane) : currentTranscriptAnchor(pane);
   const row = anchor && props.turns.find(turn => turn.id === anchor.id);
   if (anchor && row) saveReadingBookmark(props.sessionId, { turn: row.rawTurnId ?? '', item: row.itemId ?? '', anchor });
 }
@@ -690,15 +734,15 @@ watch(() => [props.composerSessionId, props.turns, props.sessionLoading] as cons
   await nextTick();
   const pane = panesRef.value;
   if (!pane || !scrollWriteFenceIsCurrent(fence)) return;
-  landingAnchor.value = saved.anchor;
-  if (landBookmark(pane)) {
-    following.value = false;
-    reportTranscriptViewport();
-  } else landingAnchor.value = null;
+  beginLanding(pane, saved.anchor);
 }, { flush: 'post' });
 function reportTranscriptViewport(): void {
   const pane = panesRef.value;
   if (!props.continuousTranscript || !pane) return;
+  if (landingAnchor.value) {
+    props.updateTranscriptViewport?.(landingAnchor.value.id, false);
+    return;
+  }
   const anchor = currentTranscriptAnchor(pane);
   transcriptAnchor = !following.value && !promptNavigation.ownsScroll() && !isPinned() ? anchor : null;
   props.updateTranscriptViewport?.(anchor?.id ?? null, following.value && !props.hasNewerMessages);
@@ -793,6 +837,7 @@ function hasUserActionFollowLock(): boolean {
 }
 
 function onPanesScroll(): void {
+  replyNavigation.schedule();
   if (props.threadBookmarks && savingBookmark === undefined) savingBookmark = setTimeout(checkpointReading, 500);
   reportTranscriptViewport();
   const el = panesRef.value;
@@ -1767,6 +1812,7 @@ function onPanesTouchMove(event: TouchEvent): void {
 
 function onWindowKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return;
+  if (replyNavigation.dialog.value) return;
   const target = event.target;
   if (
     target instanceof HTMLElement
@@ -1838,6 +1884,7 @@ function restoreReadingAnchor(): void {
 
 function onContentMutated(): void {
   if (componentDisposed) return;
+  replyNavigation.schedule();
   ensureContentObserved();
   scheduleTailMeasure();
   restoreReadingAnchor();
@@ -1884,6 +1931,7 @@ onMounted(() => {
       resizeObserver = new ResizeObserver(() => {
         if (componentDisposed) return;
         promptNavigation.notifyLayoutChange();
+        replyNavigation.schedule();
         restoreReadingAnchor();
         updatePanesScrollbarWidth();
         const el = panesRef.value;
@@ -1991,9 +2039,7 @@ defineExpose({
     const pane=panesRef.value;
     if (!pane || !props.turns.some(row=>row.id===id)) return;
     claimOrdinaryScrollAuthority();
-    bookmark=null; following.value=false;
-    landingAnchor.value={id,offset,chunk,scrollTop:pane.scrollTop};
-    landBookmark(pane); reportTranscriptViewport();
+    beginLanding(pane, { id, offset, chunk, scrollTop: pane.scrollTop });
   },
 });
 </script>
@@ -2342,6 +2388,7 @@ defineExpose({
       />
     </div>
 
+    <ReplyOutline v-if="!mobileEditorExpanded" :bottom="readingMode ? 0 : dockHeight" />
     <!-- "New messages" pill — only visible when scrolled up and new content arrives. -->
     <Transition name="pill">
       <button

@@ -27,7 +27,13 @@ consume it when the selected conversation becomes eligible for reading mode.
   reading mode.
 - The user may exit during loading; arriving content must not re-enter the mode.
 
-Thread bookmarks store mode, verifiable message and chunk identifiers, and offsets. Each thread switch confirms the target with the server. The first paginated body read uses the exact saved item, or requests the live tail when following. An authoritative missing item clears the bookmark and reads the tail. A network failure keeps the bookmark. Legacy threads locate a source row within the returned content. Corrupt or unavailable presentation storage permits a normal conversation load. Closing the browser tab, deleting the app entry, or clearing the corresponding site data ends that storage lifetime.
+Thread bookmarks store mode, verifiable message and chunk identifiers, an optional body node index, and the corresponding offsets. Each thread switch confirms the target with the server. The first paginated body read uses the exact saved item, or requests the live tail when following. An authoritative missing item clears the bookmark and reads the tail. A network failure keeps the bookmark. Legacy threads locate a source row within the returned content. Corrupt or unavailable presentation storage permits a normal conversation load. Closing the browser tab, deleting the app entry, or clearing the corresponding site data ends that storage lifetime.
+
+Long replies restore in stages. Bring the message and chunk placeholders into view, then correct
+the position against the mounted body node and its offset. Older bookmarks retain chunk or message
+offsets. Reload, start, end and section jumps share the same positioning path. Render and layout
+changes can correct a landing for a bounded time. Reader input, a thread change or a new navigation
+cancels the old operation. Bookmarks contain no heading or body text.
 
 `web/src/focus/FocusApp.vue` owns entry eligibility, while
 `web/src/focus/focusReadingMode.ts` owns the page's presentation mode and pending
