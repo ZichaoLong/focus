@@ -9,12 +9,16 @@ export interface TranscriptScrollAnchor {
   nodeOffset?: number;
 }
 
-const REPLY_NODES = ':scope > .markdown-renderer > .node-slot[data-node-index]';
+function replyNodes(group: HTMLElement): string {
+  // An ordinary section group is the renderer itself. A chunk wraps one.
+  const root = group.dataset.transcriptChunk === undefined ? ':scope' : ':scope > .markdown-renderer';
+  return root + ' > .node-slot[data-node-index]';
+}
 
 /** Match only top-level slots. Nested renderers reuse local indices. */
 export function firstReplyNode(chunk: HTMLElement, top: number) {
   if (chunk.dataset.nodeStart === undefined) return;
-  for (const slot of chunk.querySelectorAll<HTMLElement>(REPLY_NODES)) {
+  for (const slot of chunk.querySelectorAll<HTMLElement>(replyNodes(chunk))) {
     const box = slot.getBoundingClientRect();
     if (box.bottom > top && box.height > 0) {
       return { node: Number(chunk.dataset.nodeStart) + Number(slot.dataset.nodeIndex), nodeOffset: box.top - top };
@@ -86,13 +90,13 @@ export function restoreTranscriptScrollAnchor(pane: HTMLElement, anchor: Transcr
   if (!row) return false;
   const node = anchor.node;
   const grouped = anchor.chunk !== undefined || node !== undefined;
-  const chunks = grouped ? [...row.querySelectorAll<HTMLElement>('[data-transcript-chunk]')] : [];
+  const chunks = grouped ? [...row.querySelectorAll<HTMLElement>(node === undefined ? '[data-transcript-chunk]' : '[data-node-start]')] : [];
   const chunk = node === undefined ? chunks.find(el => el.dataset.transcriptChunk === anchor.chunk)
     : chunks.findLast(el => Number(el.dataset.nodeStart) <= node);
   if (grouped && !chunk && !options.landing) return false;
   const target = chunk ?? row;
   const slot = chunk && node !== undefined
-    ? chunk.querySelector<HTMLElement>(`${REPLY_NODES}[data-node-index="${node - Number(chunk.dataset.nodeStart)}"]`)
+    ? chunk.querySelector<HTMLElement>(`${replyNodes(chunk)}[data-node-index="${node - Number(chunk.dataset.nodeStart)}"]`)
     : null;
   const top = pane.scrollTop;
   const viewport = pane.getBoundingClientRect();

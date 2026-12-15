@@ -606,6 +606,61 @@ it.each([true, false])('restores a long reply from a cold mid-message bookmark (
   } finally { await page.close(); }
 }, 40_000);
 
+it('offers a start action for a short reply without turning a single heading into an outline', async () => {
+  const { page, errors } = await openPage(320, false,
+    'Opening words.\n\n## One title\n\n> ### In a quote\n\n- Item\n  ### In a list\n\n~~~text\n## In code\n~~~\n\n##\n\nDone.');
+  try {
+    const row = page.locator(latestReply);
+    await row.locator('.md h2').first().waitFor();
+    await row.getByRole('button', { name: 'Read from start' }).click();
+    expect(await row.locator('.markdown-chunk').count()).toBe(0);
+    expect(await row.getByRole('button', { name: 'Reply outline' }).count()).toBe(0);
+    expect(await page.locator('.reply-outline-trigger').count()).toBe(0);
+    expect(await page.locator('[data-turn-id="turn-1:item:item-38:0"] .reply-action').count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 35_000);
+
+it('jumps between unchunked sections in both modes without losing diff lines or the introduction', async () => {
+  const paragraphs = (label: string) => Array.from({ length: 28 }, (_, i) =>
+    `${label} ${i} ${'说明 '.repeat(22)}`).join('\n\n');
+  const source = ['Introductory paragraph.', '## **Details**', paragraphs('First'),
+    '~~~diff\n-old\n+new\n~~~', 'Details\n-------', paragraphs('Second'), 'Last paragraph.'].join('\n\n');
+  const { page, errors, submitted } = await openPage(390, false, source);
+  try {
+    const row = page.locator(latestReply);
+    const dialog = page.getByRole('dialog', { name: 'Reply outline' });
+    const trigger = page.locator('.reply-outline-trigger');
+    const waitFor = (text: string) => expect.poll(() => visibleText(page, latestReply + ' p', text),
+      { timeout: 8000 }).toBe(true);
+    await waitFor('Last paragraph.');
+    expect(await row.locator('.markdown-chunk').count()).toBe(0);
+    expect(await row.locator('.diff-line').allTextContents()).toEqual(['-old', '+new']);
+    for (const reading of [false, true]) {
+      if (reading) await page.locator('[data-reading-mode-toggle][aria-label="Enter reading mode"]:visible').click();
+      await row.getByRole('button', { name: 'Read from start' }).click();
+      await waitFor('Introductory paragraph.');
+      await trigger.click();
+      expect(await dialog.locator('.section-title span').allTextContents()).toEqual(['Details', 'Details']);
+      await dialog.locator('.section-title').nth(1).click();
+      await waitFor('Second 0 ');
+      await trigger.click();
+      expect(await dialog.locator('.section-title').nth(1).getAttribute('aria-current')).toBe('location');
+      await dialog.locator('.section-title').first().click();
+      await waitFor('First 0 ');
+      await page.locator('.panes.restoring-bookmark').waitFor({ state: 'hidden' });
+      await row.locator('.diff-wrap').evaluate(el => el.scrollIntoView({ block: 'start' }));
+      await trigger.click();
+      expect(await dialog.locator('.section-title').first().getAttribute('aria-current')).toBe('location');
+      await dialog.getByRole('button', { name: 'End of reply' }).click();
+      await waitFor('Last paragraph.');
+      await trigger.waitFor({ state: 'hidden' });
+    }
+    expect(submitted).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 50_000);
+
 it('keeps copying and outline navigation local to each reply, including prose without headings', async () => {
   const prose = Array.from({ length: 220 }, (_, n) => `Plain paragraph ${n} ${'words '.repeat(8)}end.`).join('\n\n');
   const { page, errors } = await openPage(390, false, prose, longDocument('Earlier'));
@@ -625,11 +680,10 @@ it('keeps copying and outline navigation local to each reply, including prose wi
     });
     await row.locator('button.a-cpbtn:not(.reply-action)').click();
     expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(prose);
-    await row.getByRole('button', { name: 'Reply outline' }).click();
-    await dialog.getByRole('button', { name: 'End of reply' }).waitFor();
-    expect(await dialog.locator('.section-title').count()).toBe(0);
-    await dialog.getByRole('button', { name: 'Read from start' }).click();
+    expect(await row.getByRole('button', { name: 'Reply outline' }).count()).toBe(0);
+    await row.getByRole('button', { name: 'Read from start' }).click();
     await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain paragraph 0 ')).toBe(true);
+    expect(await trigger.count()).toBe(0);
     await page.locator('.panes').hover();
     await page.mouse.wheel(0, -450);
     await expect.poll(() => visibleText(page, earlier + ' p', 'Last paragraph.')).toBe(true);

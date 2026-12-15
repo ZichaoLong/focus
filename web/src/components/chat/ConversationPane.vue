@@ -591,9 +591,18 @@ const replyNavigation = provideReplyNavigation(panesRef, following, replyTopInse
   historyAutoLoadArmed.value = false;
   await nextTick(); // let the closing dialog restore focus first
   const pane = fence.pane;
-  if (!pane || !scrollWriteFenceIsCurrent(fence) || !replyNavigation.has(id)) return;
+  if (!pane || !scrollWriteFenceIsCurrent(fence)) return;
   const inset = replyTopInset();
   const anchor: TranscriptScrollAnchor = { id, offset: inset, scrollTop: pane.scrollTop };
+  if (target === 'start') {
+    const row = findTurnTarget(pane, id);
+    const body = row?.querySelector('[data-reply-body]');
+    if (!row || !body) return;
+    const top = body.getBoundingClientRect().top;
+    // Keep following if the entire reply is already in view at the live tail.
+    if (following.value && distanceFromBottom() <= 1 && top >= pane.getBoundingClientRect().top + inset) return;
+    anchor.offset -= top - row.getBoundingClientRect().top;
+  } else if (!replyNavigation.hasOutline(id)) return;
   if (typeof target === 'number') {
     anchor.node = target;
     anchor.nodeOffset = inset;

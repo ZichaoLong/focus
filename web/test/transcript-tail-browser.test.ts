@@ -509,6 +509,29 @@ it.each([1280, 390])('keeps readable history while confirming a live tool burst 
   }, { pages, running: true });
 }, 45_000);
 
+it('offers navigation when a live item completes and keeps following a visible short reply', async () => {
+  const live = reply('live', '## First\n\n## Second\n\nStill working.');
+  live.reply = { state: 'generating' };
+  const saved = reply('saved', 'Text without item times.');
+  delete saved.reply;
+  delete saved.blocks;
+  await fixture(390, 0, async ({ page, update }) => {
+    const row = page.locator('[data-turn-id="turn-1:item:live:0"]');
+    await row.locator('.md h2').first().waitFor();
+    expect(await row.locator('.reply-action').count()).toBe(0);
+    expect(await page.locator('.transcript-tool-group .reply-action').count()).toBe(0);
+    const historical = page.locator('[data-turn-id="turn-1:item:saved:0"]');
+    expect(await historical.locator('.reply-action').allTextContents()).toEqual(['Read from start']);
+    update(reply('live', '## First\n\n## Second\n\nDone.'));
+    await row.getByRole('button', { name: 'Reply outline' }).waitFor();
+    await row.getByRole('button', { name: 'Read from start' }).click();
+    await page.locator('.panes.is-following').waitFor();
+    update(reply('live', 'Plain text edit.'));
+    await row.getByText('Plain text edit.').waitFor();
+    await expect.poll(() => row.locator('.reply-action').allTextContents()).toEqual(['Read from start']);
+  }, { pages: [[...tools(1, 2), saved, live]], running: true });
+}, 35_000);
+
 it('rearms after new prose fills the viewport and a later edit makes it short again', async () => {
   await fixture(1280, 4, async ({ page, reads, update }) => {
     await expect.poll(() => reads).toEqual(['head', 'fill-1', 'fill-2', 'fill-3']);

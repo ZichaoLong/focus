@@ -37,6 +37,7 @@ defineProps<{
   deferImages?: boolean;
   streaming?: boolean;
   progressive?: boolean;
+  replyId?: string;
 }>();
 
 const { t } = useI18n();
@@ -71,6 +72,7 @@ function reloadPage(): void {
     :defer-images="deferImages"
     :streaming="streaming"
     :progressive="progressive"
+    :reply-id="replyId"
   />
   <div v-else class="markdown-source-fallback" :aria-busy="loadState === 'loading'">
     <div

@@ -185,7 +185,7 @@ Visible reasoning is fully expanded in the main scroll container, without a five
 window or automatic folding. Legacy presentation is unchanged. Copy/refill use complete loaded
 prose, while timestamps continue to follow actual per-item lifecycle metadata.
 
-Settled paginated replies qualify for long-reply presentation at 16384 characters, 400 lines,
+Settled paginated replies qualify for chunked rendering at 16384 characters, 400 lines,
 20 Markdown headings outside fences or 16 closed code fences. A lightweight scan determines eligibility.
 The shared Markdown parser parses the document once and groups whole top-level structures
 (target 12000 characters, at most 24 nodes) for viewport mounting. Prefer section boundaries and
@@ -197,14 +197,19 @@ Without IntersectionObserver, the complete reply renders.
 Transcript rows and optional chunks own visibility for settled paginated replies. The renderer's
 independent node window is disabled for these replies.
 
-Long replies offer “Read from start” and “Reply outline” in the footer. While reading within a
-long reply, at most one floating outline button targets the current reply. Normal and reading modes
-use the same on-demand dialog and retain the full reading width. The outline reuses parsed
-top-level headings, reflects their hierarchy, expands the current ancestors and distinguishes
-duplicate headings by position. Section jumps land directly at their nodes. Even without headings,
-the start (including introductory prose) and end of the reply are reachable. Navigation uses
-loaded data and leaves Prompt history, search, copy and export scopes unchanged. Generation
-completion never forces a jump to the beginning.
+Every settled, nonempty assistant text reply offers “Read from start” in its footer. This jumps
+to the start of the reply including any introduction. Historical and saved replies without timestamps
+also qualify. Streaming text, standalone reasoning and tool records have no reading actions.
+When following the live tail with the whole reply already in view, the action preserves following.
+
+Both chunked and ordinary replies offer “Reply outline” when they have at least two nonempty
+top-level Markdown headings of any level. Fenced code and headings inside quotes or lists do
+not count. Normal and reading modes share an on-demand dialog and retain the full reading width.
+At most one floating outline button targets the reply being read. The outline reuses the parsed
+headings, reflects their hierarchy, expands the current ancestors and distinguishes duplicate
+headings by position. Readers can jump to a section, the introduction or the end of the reply.
+Navigation uses loaded data and leaves Prompt history, search, copy and export scopes unchanged.
+Generation completion never forces a jump to the beginning.
 
 Transcript rows and long-reply chunks share intersection delivery in `transcriptVisibility.ts`.
 For each target, the newest timestamp in a notification batch determines visibility. While

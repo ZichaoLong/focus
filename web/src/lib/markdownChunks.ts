@@ -3,6 +3,7 @@ import type { HeadingNode, ParsedNode } from 'stream-markdown-parser';
 import { configureFocusMarkdown } from './markdownParser';
 
 export interface ReplyHeading { node: number; level: number; title: string }
+export const MIN_OUTLINE_HEADINGS = 2;
 export interface MarkdownChunk {
   start: number;
   nodes: BaseNode[];
@@ -23,10 +24,21 @@ function newChunk(start: number): MarkdownChunk {
   return { start, nodes: [], headings: [], characters: 0, lines: 0 };
 }
 
+export function parseReplyNodes(source: string) {
+  const md = configureFocusMarkdown(getMarkdown('focus-progressive-reply'));
+  return parseMarkdownToStructure(source, md, { final: true, streamParse: false });
+}
+
+export function replyHeading(node: BaseNode, index: number): ReplyHeading | undefined {
+  if (node.type !== 'heading') return;
+  const heading = node as HeadingNode;
+  const title = headingText(heading.children).trim() || heading.text.trim();
+  if (title) return { node: index, level: heading.level, title };
+}
+
 /** Parse once with document-wide references, then group whole top-level nodes. */
 export function markdownChunks(source: string): MarkdownChunk[] {
-  const md = configureFocusMarkdown(getMarkdown('focus-progressive-reply'));
-  const nodes = parseMarkdownToStructure(source, md, { final: true, streamParse: false });
+  const nodes = parseReplyNodes(source);
   // The upstream diff parser applies patches. Read the complete original fence
   // instead, including deletions, also when nested inside a list or quotation.
   function preserveDiff(value: unknown): void {
@@ -44,7 +56,7 @@ export function markdownChunks(source: string): MarkdownChunk[] {
   const chunks: MarkdownChunk[] = [];
   let chunk = newChunk(0);
   for (const [index, node] of nodes.entries()) {
-    const heading = node.type === 'heading' ? node as HeadingNode : null;
+    const heading = replyHeading(node, index);
     // Break near a natural boundary and leave room for the first body node.
     const nextSize = heading ? nodes[index + 1]?.raw.length ?? 0 : 0;
     if (chunk.nodes.length && (chunk.characters + node.raw.length + nextSize > 12_000
@@ -52,10 +64,7 @@ export function markdownChunks(source: string): MarkdownChunk[] {
       chunks.push(chunk);
       chunk = newChunk(index);
     }
-    if (heading) {
-      const title = headingText(heading.children).trim() || heading.text.trim();
-      if (title) chunk.headings.push({ node: index, level: heading.level, title });
-    }
+    if (heading) chunk.headings.push(heading);
     preserveDiff(node);
     chunk.nodes.push(node);
     chunk.characters += node.raw.length;

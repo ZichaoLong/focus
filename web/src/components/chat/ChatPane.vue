@@ -288,7 +288,8 @@ const presentedTurns = computed(() => {
     const cursor = turn.compactTool?.cursor;
     const showLoader = showRow && !!cursor && !seenPages.has(cursor);
     if (showLoader) seenPages.add(cursor!);
-    return leader || (showRow && (!cursor || showLoader)) ? [{ turn, ti, leader, showRow, showLoader }] : [];
+    return leader || (showRow && (!cursor || showLoader))
+      ? [{ turn, ti, leader, showRow, showLoader, readable: readableReply(turn) }] : [];
   });
 });
 
@@ -480,6 +481,15 @@ function showAssistantActions(index: number): boolean {
     && (assistantRunFinalText(index).trim().length > 0 || turn.durationMs !== undefined);
 }
 
+// A completed item can be read even while a later part of the turn is active.
+// Historical and saved replies may have no lifecycle metadata.
+function readableReply(turn: ChatTurn): AssistantRenderBlock | undefined {
+  if (!replyNavigation || turn.role !== 'assistant' || turn.reply?.state === 'generating') return;
+  // Legacy turns can include several blocks. Bind the footer to its final text.
+  const block = renderedBlocks.value.get(turn.id)?.findLast(b => b.kind === 'text' && b.text.trim().length > 0);
+  if (block?.kind === 'text' && block.reply?.state !== 'generating' && !isStreamingRenderBlock(turn, block)) return block;
+}
+
 // One shared timer: copying B within 1.4s of copying A must not let A's stale
 // timer hide B's checkmark early. Cleared on unmount.
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -531,10 +541,11 @@ function openMarkdownFile(target: FilePreviewRequest) {
 }
 
 function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }): boolean {
-  const source = turnBlocks(turn)[block.sourceIndex];
-  if (source?.kind === 'text' && source.reply?.state === 'complete') return false;
   if (turn.id !== streamingTurnId.value) return false;
-  return block.sourceIndex === turnBlocks(turn).length - 1;
+  const blocks = turnBlocks(turn);
+  const source = blocks[block.sourceIndex];
+  if (source?.kind === 'text' && (source.reply ?? turn.reply)?.state === 'complete') return false;
+  return block.sourceIndex === blocks.length - 1;
 }
 
 // NOTE: the turn-summary line ("已调用 N 个工具…") was removed in f9417af. If it
@@ -578,7 +589,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
       </span>
     </div>
 
-    <template v-for="{ turn, ti, leader, showRow, showLoader } in presentedTurns" :key="turn.id">
+    <template v-for="{ turn, ti, leader, showRow, showLoader, readable } in presentedTurns" :key="turn.id">
       <div v-if="turn.savedToolCount" class="transcript-tool-group"
         :data-turn-id="turn.id" :data-transcript-tool-group="JSON.stringify([turn.id])">
         <ToolGroupHeader :tools="[]" :open="false" :saved-count="turn.savedToolCount" />
@@ -697,8 +708,9 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
             class="assistant-reply-separator"
             role="separator"
           />
-          <div v-else-if="blk.kind === 'text' && blk.text" class="msg">
+          <div v-else-if="blk.kind === 'text' && blk.text" class="msg" :data-reply-body="blk === readable ? '' : undefined">
             <Markdown :text="blk.text" :progressive="!!blk.reply || !!turn.itemId"
+              :reply-id="blk === readable ? turn.id : undefined"
               :streaming="isStreamingRenderBlock(turn, blk)" :open-file="openMarkdownFile" />
           </div>
           <ToolGroup
@@ -715,7 +727,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
           />
           <ToolCall v-else-if="blk.kind === 'tool'" :tool="blk.tool" :tool-diff-panel="toolDiffPanel" :tool-detail-available="toolDetailAvailable" :tool-detail-target="toolDetailTarget" @open-media="emit('openMedia', $event)" @open-file="emit('openFile', $event)" @open-tool-diff="emit('openToolDiff', $event)" @open-agent="emit('openAgent', $event)" />
         </template>
-        <div v-if="hasReplyTime(turn) || showAssistantActions(ti) || replyNavigation?.has(turn.id)" class="a-msg-ft">
+        <div v-if="hasReplyTime(turn) || showAssistantActions(ti) || readable" class="a-msg-ft">
           <ReplyTime v-if="turn.reply" :reply="turn.reply" />
           <template v-if="showAssistantActions(ti)">
             <Tooltip :text="`${turn.durationMs} ms`">
@@ -731,11 +743,12 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
               <Icon v-else name="check" size="sm" />
             </button>
           </template>
-          <template v-if="replyNavigation?.has(turn.id)">
+          <template v-if="replyNavigation && readable">
             <button type="button" class="a-cpbtn reply-action" @click="replyNavigation.go(turn.id, 'start')">
               <Icon name="arrow-up" size="sm" />{{ t('conversation.replyStart') }}
             </button>
-            <button type="button" class="a-cpbtn reply-action" aria-haspopup="dialog" @click="replyNavigation.open(turn.id)">
+            <button v-if="replyNavigation.hasOutline(turn.id)" type="button" class="a-cpbtn reply-action"
+              aria-haspopup="dialog" @click="replyNavigation.open(turn.id)">
               <Icon name="list" size="sm" />{{ t('conversation.replyOutline') }}
             </button>
           </template>

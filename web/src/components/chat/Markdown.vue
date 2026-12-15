@@ -37,7 +37,7 @@ import { copyCodeBlockFallback, copyTextToClipboard } from '../../lib/clipboard'
 import { prepareMarkdownRuntime } from '../../lib/markdownRuntime';
 import { configureFocusMarkdown } from '../../lib/markdownParser';
 import { configureFilePreviewMarkdown } from '../../lib/markdownFilePreview';
-import { markdownChunks } from '../../lib/markdownChunks';
+import { markdownChunks, MIN_OUTLINE_HEADINGS, parseReplyNodes, replyHeading, type ReplyHeading } from '../../lib/markdownChunks';
 import MarkdownChunk from './MarkdownChunk.vue';
 import { replyNavigationKey } from './replyNavigation';
 import MermaidViewer from './MermaidViewer.vue';
@@ -78,6 +78,7 @@ const props = withDefaults(
      */
     streaming?: boolean;
     progressive?: boolean;
+    replyId?: string;
   }>(),
   { streaming: false },
 );
@@ -113,7 +114,7 @@ const renderPlan = computed(() => {
   // highlighting) right in the "fast output" scenario this is meant to fix.
   // Plan for heaviness only once the turn has settled — already-loaded history
   // is never `streaming`, so the large/heavy-session case still gets `pre`.
-  if (props.streaming) return { codeRenderer: 'shiki' as const, chunked: false };
+  if (props.streaming) return { codeRenderer: 'shiki' as const, chunked: false, headingCount: 0 };
   return markdownRenderPlan(props.text ?? '');
 });
 const progressiveChunks = computed(() => props.progressive && !props.deferImages && renderPlan.value.chunked
@@ -201,13 +202,6 @@ watch(
   (text) => queueImageResolution(text ?? ''),
   { immediate: true },
 );
-
-const navigation = inject(replyNavigationKey, null);
-if (navigation) watch([mdRef, progressiveChunks], ([root, chunks], _, cleanup) => {
-  if (!root || !chunks?.length) return;
-  const unregister = navigation.register(root, chunks);
-  if (unregister) cleanup(unregister);
-}, { flush: 'post' });
 
 function processFileLinks(): void {
   if (!mdRef.value || !props.openFile || props.streaming) return;
@@ -336,14 +330,14 @@ const codeBlockProps = {
 // ---------------------------------------------------------------------------
 
 type Segment =
-  | { kind: 'md'; text: string }
-  | { kind: 'diff'; code: string };
+  | { kind: 'md'; text: string; nodes?: ReturnType<typeof parseReplyNodes>; start?: number }
+  | { kind: 'diff'; code: string; start?: number };
 
 // Match a fenced ```diff block (``` or ~~~, optional info after `diff`). The
 // closing fence must use the same marker. Capture group 2 is the body.
 const DIFF_FENCE_RE = /(^|\n)(?:```|~~~)diff\b[^\n]*\n([\s\S]*?)(?:\n)?(?:```|~~~)(?=\n|$)/g;
 
-const segments = computed<Segment[]>(() => {
+const ordinaryReply = computed(() => {
   const text = rewriteImageSrcs(props.text ?? '');
   const out: Segment[] = [];
   let lastIndex = 0;
@@ -360,8 +354,32 @@ const segments = computed<Segment[]>(() => {
   }
   const tail = text.slice(lastIndex);
   if (tail.trim() || out.length === 0) out.push({ kind: 'md', text: tail });
-  return out;
+  // Keep the ordinary renderer and local diff rows. For likely outlines share
+  // parsed nodes with MarkdownRender and number sections across diff fences.
+  const headings: ReplyHeading[] = [];
+  if (props.replyId && renderPlan.value.headingCount >= MIN_OUTLINE_HEADINGS) {
+    let index = 0;
+    for (const segment of out) {
+      segment.start = index;
+      if (segment.kind === 'diff') { index++; continue; }
+      segment.nodes = parseReplyNodes(segment.text);
+      for (const node of segment.nodes) {
+        const heading = replyHeading(node, index++);
+        if (heading) headings.push(heading);
+      }
+    }
+  }
+  return { segments: out, headings };
 });
+
+const navigation = inject(replyNavigationKey, null);
+const headings = computed(() => {
+  if (!props.replyId || props.streaming) return [];
+  return progressiveChunks.value?.flatMap(chunk => chunk.headings) ?? ordinaryReply.value.headings;
+});
+if (navigation) watch([mdRef, () => props.replyId, headings], ([root, id, entries], _, cleanup) => {
+  if (root && id && entries.length >= MIN_OUTLINE_HEADINGS) cleanup(navigation.register(id, root, entries));
+}, { flush: 'post' });
 
 // Copy state for local diff blocks (keyed by segment index).
 const copiedDiff = ref<number | null>(null);
@@ -391,12 +409,14 @@ function copyDiff(code: string, idx: number): void {
           :defer-nodes-until-visible="false" @copy="copyCodeBlockFallback" />
       </MarkdownChunk>
     </template>
-    <template v-for="(seg, i) in progressiveChunks ? [] : segments" :key="i">
+    <template v-for="(seg, i) in progressiveChunks ? [] : ordinaryReply.segments" :key="i">
       <!-- Non-diff markdown → markstream (Focus presentation cadence + shiki) -->
       <MarkdownRender
         v-if="seg.kind === 'md'"
         :key="`${i}:${markdownRuntimeRevision}`"
-        :content="seg.text"
+        :content="seg.nodes ? undefined : seg.text"
+        :nodes="seg.nodes"
+        :data-node-start="seg.start"
         :custom-id="componentScope"
         :custom-markdown-it="deferImages ? configureFilePreviewMarkdown : configureFocusMarkdown"
         mode="chat"
@@ -409,13 +429,13 @@ function copyDiff(code: string, idx: number): void {
         :final="final"
         :smooth-streaming="false"
         :batch-rendering="deferImages ? false : allowBatchRender"
-        :node-virtual="deferImages || (progressive && final) ? false : undefined"
+        :node-virtual="deferImages || seg.nodes || (progressive && final) ? false : undefined"
         :defer-nodes-until-visible="false"
         @copy="copyCodeBlockFallback"
       />
 
       <!-- ```diff fence → local renderer (preserves +/- markers + colours) -->
-      <div v-else class="diff-wrap">
+      <div v-else class="diff-wrap" :data-node-start="seg.start">
         <div class="diff-bar">
           <span class="diff-lang">diff</span>
           <Tooltip :text="t('filePreview.copyCode')">

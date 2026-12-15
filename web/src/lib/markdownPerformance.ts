@@ -4,6 +4,7 @@ export interface MarkdownRenderPlan {
   codeRenderer: MarkdownCodeRenderer;
   codeFenceCount: number;
   codeChars: number;
+  headingCount: number;
   chunked: boolean;
 }
 
@@ -57,6 +58,7 @@ export function markdownRenderPlan(text: string): MarkdownRenderPlan {
     codeRenderer: heavy ? 'pre' : 'shiki',
     codeFenceCount,
     codeChars,
+    headingCount: headings,
     chunked: text.length >= LONG_REPLY.chars || lines >= LONG_REPLY.lines
       || headings >= LONG_REPLY.headings || codeFenceCount >= LONG_REPLY.fences,
   };

@@ -1,5 +1,5 @@
 import { onBeforeUnmount, provide, shallowReactive, shallowRef, watch, type InjectionKey, type Ref } from 'vue';
-import type { MarkdownChunk, ReplyHeading } from '../../lib/markdownChunks';
+import type { ReplyHeading } from '../../lib/markdownChunks';
 import { firstReplyNode } from './transcriptScrollAnchor';
 
 export interface OutlineEntry extends ReplyHeading {
@@ -47,7 +47,7 @@ function bottomInset(root: HTMLElement, pane: DOMRect) {
   return 12;
 }
 
-/** One outline dialog per pane. Only mounted long replies contribute headings. */
+/** One outline dialog per pane. Only mounted replies with sections register. */
 export function provideReplyNavigation(
   pane: Ref<HTMLElement | null>,
   following: Readonly<Ref<boolean>>,
@@ -94,10 +94,8 @@ export function provideReplyNavigation(
   // flashing a second trigger before the last follow frame reaches the bottom.
   watch(following, atTail => atTail ? hideFloating() : schedule());
 
-  function register(root: HTMLElement, chunks: MarkdownChunk[]) {
-    const id = root.closest<HTMLElement>('.transcript-row')?.dataset.turnId;
-    if (!id) return;
-    const reply = { id, root, headings: chunks.flatMap(chunk => chunk.headings) };
+  function register(id: string, root: HTMLElement, headings: ReplyHeading[]) {
+    const reply = { id, root, headings };
     replies.set(id, reply);
     schedule();
     return () => {
@@ -114,7 +112,7 @@ export function provideReplyNavigation(
     const bounds = pane.value.getBoundingClientRect();
     const line = bounds.top + topInset() + 2;
     let at = -1;
-    for (const chunk of reply.root.querySelectorAll<HTMLElement>('[data-transcript-chunk]')) {
+    for (const chunk of reply.root.querySelectorAll<HTMLElement>('[data-node-start]')) {
       if (chunk.getBoundingClientRect().bottom <= line) continue;
       at = firstReplyNode(chunk, line)?.node ?? Number(chunk.dataset.nodeStart);
       break;
@@ -127,7 +125,7 @@ export function provideReplyNavigation(
     hideFloating();
     replies.clear();
   });
-  const api = { schedule, register, has: (id: string) => replies.has(id), floating, inset, dialog, open, go };
+  const api = { schedule, register, hasOutline: (id: string) => replies.has(id), floating, inset, dialog, open, go };
   provide(replyNavigationKey, api);
   return api;
 }
