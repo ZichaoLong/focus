@@ -72,13 +72,19 @@ const props = withDefaults(defineProps<{
   narrowViewport?: boolean;
   sendShortcut?: ComposerSendShortcut;
   surfaceMode?: ComposerSurfaceMode;
-  allowHide?: boolean;
+  readingMode?: boolean;
+  allowReading?: boolean;
+  canDockRight?: boolean;
+  sideEditor?: boolean;
   composerCapabilities?: Partial<ComposerCapabilities>;
   deferSubmitClear?: boolean;
 }>(), {
   composerReady: true,
   surfaceMode: 'compact',
-  allowHide: false,
+  readingMode: false,
+  allowReading: false,
+  canDockRight: false,
+  sideEditor: false,
 });
 
 const emit = defineEmits<{
@@ -113,6 +119,8 @@ const emit = defineEmits<{
   /** A background subagent chip was clicked — open its live detail panel. */
   openAgent: [taskId: string];
   surfaceModeChange: [mode: ComposerSurfaceMode];
+  enterReadingMode: [];
+  toggleEditorPosition: [];
   draftState: [hasDraft: boolean];
   requestInput: [];
 }>();
@@ -186,7 +194,7 @@ defineExpose({
     class="chat-dock"
     :class="[
       narrowViewport ? 'align-narrow' : 'align-center',
-      { 'composer-hidden': surfaceMode === 'hidden' && !pendingQuestion && !pendingApproval },
+      { 'side-editor': sideEditor },
       { 'mobile-editor-expanded': narrowViewport && surfaceMode === 'expanded' && !pendingQuestion && !pendingApproval },
     ]"
     @click.stop
@@ -325,7 +333,12 @@ defineExpose({
       :narrow-viewport="narrowViewport"
       :send-shortcut="sendShortcut"
       :surface-mode="surfaceMode"
-      :allow-hide="allowHide"
+      :reading-mode="readingMode"
+      :allow-reading="allowReading"
+      :can-dock-right="canDockRight"
+      :side-editor="sideEditor"
+      @toggle-editor-position="emit('toggleEditorPosition')"
+      @enter-reading-mode="emit('enterReadingMode')"
       :interaction-pending="!!pendingQuestion || !!pendingApproval"
       @submit="emit('submit', $event)"
       @command="emit('command', $event)"
@@ -366,6 +379,22 @@ defineExpose({
 .chat-dock.align-center { margin-left: auto; margin-right: auto; }
 .chat-dock.align-left { margin-left: 0; margin-right: auto; }
 .chat-dock.align-narrow { max-width: none; }
+
+.chat-dock.side-editor {
+  display: flex;
+  flex-direction: column;
+  width: var(--side-editor-width);
+  max-width: none;
+  border-left: 1px solid var(--color-line);
+  min-height: 0;
+}
+.side-editor .dock-work-panel {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin: var(--space-2);
+}
+.side-editor:has(.dock-approval, .qcard) { overflow-y: auto; }
 
 .chat-dock.mobile-editor-expanded {
   display: flex;
@@ -444,9 +473,6 @@ defineExpose({
        workbar read --dock-inline-* so the inset is applied exactly once. */
     --dock-inline-left: max(12px, var(--safe-left));
     --dock-inline-right: max(12px, var(--safe-right));
-  }
-  .chat-dock.align-narrow.composer-hidden {
-    padding-bottom: max(var(--space-3), var(--safe-bottom));
   }
   .dock-work-panel {
     left: 10px;

@@ -7,7 +7,7 @@ import { toolGroupFor, canScrollVertically, captureTranscriptScrollAnchor, resto
 import type { SummaryExportRequest } from '../../types';
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch, type ComponentPublicInstance } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { ActivationBadges, AppGoal, AppModel, AppSkill, ApprovalBlock, ChatTurn, ComposerCapabilities, ComposerSurfaceMode, ConversationStatus, FilePreviewRequest, PermissionMode, QueuedPromptView, QuestionResponse, SessionActionCapabilities, TaskItem, ThinkingLevel, TodoView, ToolCall, ToolMedia, TurnAttachment, UIQuestion, WorkspaceView } from '../../types';
+import type { ActivationBadges, AppGoal, AppModel, AppSkill, ApprovalBlock, ChatTurn, ComposerCapabilities, ConversationStatus, FilePreviewRequest, PermissionMode, QueuedPromptView, QuestionResponse, SessionActionCapabilities, TaskItem, ThinkingLevel, TodoView, ToolCall, ToolMedia, TurnAttachment, UIQuestion, WorkspaceView } from '../../types';
 import type { FileItem } from './MentionMenu.vue';
 import { useAttachmentUpload } from '../../composables/useAttachmentUpload';
 import ChatPane from './ChatPane.vue';
@@ -17,12 +17,13 @@ import type { ComposerSubmission } from './composerSubmission';
 import type { ComposerSendShortcut } from './composerSendShortcut';
 import ChatDock from './ChatDock.vue';
 import ConversationToc, { type ConversationTocItem } from './ConversationToc.vue';
-import Button from '../ui/Button.vue';
+import ResizeHandle from '../ResizeHandle.vue';
 import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
 import Spinner from '../ui/Spinner.vue';
 import Tooltip from '../ui/Tooltip.vue';
 import { getVisibleWorkspaces } from '../../lib/workspacePicker';
+import { useComposerLayout } from './useComposerLayout';
 import { safeRemove, STORAGE_KEYS } from '../../lib/storage';
 import { createConversationFollowFrame, type ConversationFollowMode } from '../../focus/conversationFollowFrame';
 import { MAX_TAIL_FILL_READS } from '../../focus/transcriptPageWindow';
@@ -275,59 +276,14 @@ const showTargetlessComposer = computed(() => (
   && !props.sessionLoading
 ));
 
-// The pane owns the complete presentation state because it also owns both
-// Composer render sites, every imperative edit/focus entry, and the floating
-// restore action that must remain reachable while the Composer is hidden.
-const composerSurfaceMode = ref<ComposerSurfaceMode>('compact');
-const editorTranscriptHeight = ref(0);
-const composerHasDraft = ref(false);
-const narrowComposerActionsRef = ref<HTMLElement | null>(null);
-const allowComposerHide = computed(() => (
-  props.narrowViewport === true
-  && !showTargetlessComposer.value
-  && !props.sessionLoading
-  && props.turns.length > 0
-));
-
-function focusNarrowComposerRestore(): void {
-  narrowComposerActionsRef.value
-    ?.querySelector<HTMLButtonElement>('.narrow-composer-restore')
-    ?.focus({ preventScroll: true });
-}
-
-function setComposerSurfaceMode(mode: ComposerSurfaceMode): void {
-  if (mode === 'hidden' && !allowComposerHide.value) return;
-  if (composerSurfaceMode.value === mode) return;
-  composerSurfaceMode.value = mode;
-  if (mode === 'hidden') void nextTick(focusNarrowComposerRestore);
-}
-
-watch(() => props.composerSessionId ?? props.sessionId ?? '', () => {
-  setComposerSurfaceMode('compact');
-}, { flush: 'sync' });
-
-watch(() => props.narrowViewport, () => {
-  setComposerSurfaceMode('compact');
-}, { flush: 'sync' });
-
-watch(allowComposerHide, (allowed) => {
-  if (!allowed && composerSurfaceMode.value === 'hidden') setComposerSurfaceMode('compact');
-});
-
 // File drag/paste is document-scoped in the shared attachment owner. Reveal at
 // drag entry or when a new item is added, but not when an in-flight upload merely
 // settles and keeps the same item count.
 watch(attachmentUpload.isDragOver, (dragging) => {
   if (dragging && props.readingMode) emit('exitReadingMode');
-  if (dragging && composerSurfaceMode.value === 'hidden') {
-    setComposerSurfaceMode('compact');
-  }
 });
 watch(() => attachmentUpload.attachments.value.length, (count, previous) => {
   if (count > previous && props.readingMode) emit('exitReadingMode');
-  if (count > previous && composerSurfaceMode.value === 'hidden') {
-    setComposerSurfaceMode('compact');
-  }
 });
 
 const showDraftWorkspaceHint = computed(() => (
@@ -551,27 +507,19 @@ const approvalBusy = computed<boolean>(() => {
   return !!props.pendingApprovalActions?.[a.approvalId];
 });
 
-const mobileEditorExpanded = computed(() => props.narrowViewport === true
-  && composerSurfaceMode.value === 'expanded' && !props.readingMode
-  && !pendingQuestion.value && !pendingApproval.value);
+const editorTranscriptHeight = ref(0);
+const composerHasDraft = ref(false);
+const {
+  composerSurfaceMode, setComposerSurfaceMode, mobileEditorExpanded,
+  allowReadingSwitch, editFromReading, backFromEditor,
+  conversationWidth, minEditorWidth, defaultEditorWidth, preferredEditorWidth,
+  canDockRight, sideEditor, maxEditorWidth, sideWidth, toggleEditorPosition,
+} = useComposerLayout(props, computed(() => !!pendingQuestion.value || !!pendingApproval.value), emit);
 
-const showComposerRestore = computed(() => (
-  allowComposerHide.value
-  && !props.readingMode
-  && composerSurfaceMode.value === 'hidden'
-  && !pendingQuestion.value
-  && !pendingApproval.value
-));
-const showHiddenComposerInterrupt = computed(() => (
-  showComposerRestore.value
-  && (props.running || props.starting || props.interruptEnabled)
+const showReadingInterrupt = computed(() => (
+  (props.running || props.starting || props.interruptEnabled)
   && props.composerCapabilities?.interrupt !== false
 ));
-
-function restoreComposerSurface(): void {
-  setComposerSurfaceMode('compact');
-  void nextTick(() => dockedComposerRef.value?.focus());
-}
 
 function handleComposerDraftState(hasDraft: boolean): void {
   composerHasDraft.value = hasDraft;
@@ -609,11 +557,12 @@ const replyNavigation = provideReplyNavigation(panesRef, following, replyTopInse
   }
   beginLanding(pane, anchor, target === 'end');
 });
+const chatLayout = ref<HTMLElement | null>(null);
 const dockRef = ref<HTMLElement | null>(null);
 const panesScrollbarWidth = ref(0);
 const dockHeight = ref(0);
 const chatDockStyle = computed(() => ({
-  '--panes-scrollbar-width': `${panesScrollbarWidth.value}px`,
+  '--panes-scrollbar-width': `${sideEditor.value ? 0 : panesScrollbarWidth.value}px`,
 }));
 type ComposerHandle = {
   loadForEdit: (value: string) => boolean | void;
@@ -631,7 +580,8 @@ function toHtmlEl(el: RefArg): HTMLElement | null {
 function updatePanesScrollbarWidth(): void {
   const el = panesRef.value;
   panesScrollbarWidth.value = el ? Math.max(0, el.offsetWidth - el.clientWidth) : 0;
-  dockHeight.value = dockRef.value?.offsetHeight ?? 0;
+  conversationWidth.value = chatLayout.value?.clientWidth ?? 0;
+  dockHeight.value = sideEditor.value ? 0 : dockRef.value?.offsetHeight ?? 0;
 }
 
 function bindChatPane(el: RefArg): void {
@@ -1875,6 +1825,7 @@ function rebindScrollObservers(): void {
     observedContent = null;
     observedDock = null;
     if (el) resizeObserver.observe(el);
+    if (chatLayout.value) resizeObserver.observe(chatLayout.value);
     ensureContentObserved();
     ensureDockObserved();
   }
@@ -2002,17 +1953,9 @@ onUnmounted(() => {
 });
 
 function focusComposer(): void {
-  // A visible question/approval owns the input surface. ChatDock also rejects
-  // the imperative focus, but stop here before revealing a user-hidden
-  // Composer that cannot receive focus until that interaction is resolved.
   if (pendingQuestion.value || pendingApproval.value) return;
   const composer = dockedComposerRef.value ?? emptyComposerRef.value;
   if (!composer) return;
-  if (composerSurfaceMode.value === 'hidden') {
-    setComposerSurfaceMode('compact');
-    void nextTick(() => composer.focus());
-    return;
-  }
   composer.focus();
 }
 
@@ -2033,7 +1976,7 @@ function rebindComposerAttachmentsForSession(
 defineExpose({
   transcriptElement: panesRef,
   dockHeight,
-  collapseEditor: () => setComposerSurfaceMode('compact'),
+  backFromEditor,
   checkpointReading,
   loadComposerForEdit,
   loadComposerRecovery,
@@ -2055,7 +1998,8 @@ defineExpose({
 
 <template>
   <section class="con" :class="{ 'narrow-viewport': narrowViewport, 'reading-mode': readingMode,
-    'mobile-editor-expanded': mobileEditorExpanded, 'targetless-editor': showTargetlessComposer }">
+    'mobile-editor-expanded': mobileEditorExpanded, 'targetless-editor': showTargetlessComposer,
+    'side-editor-active': sideEditor }" :style="{ '--side-editor-width': `${sideWidth}px` }">
     <!-- Chat context header: workspace/session, git status, open-in-editor,
          session actions, and PR. Hidden without an active session context. -->
     <ChatHeader
@@ -2108,36 +2052,7 @@ defineExpose({
       @search="handleConversationSearch"
     />
 
-    <div
-      v-if="showComposerRestore"
-      ref="narrowComposerActionsRef"
-      class="narrow-composer-actions"
-    >
-      <Button
-        class="narrow-composer-restore"
-        :class="{ 'has-draft': composerHasDraft }"
-        variant="secondary"
-        size="sm"
-        aria-controls="composer-input"
-        @click="restoreComposerSurface"
-      >
-        <Icon name="message" size="sm" />
-        <span>{{ t(composerHasDraft ? 'composer.continueInput' : 'composer.showInput') }}</span>
-        <span v-if="composerHasDraft" class="composer-draft-dot" aria-hidden="true" />
-      </Button>
-      <Tooltip v-if="showHiddenComposerInterrupt" :text="t('composer.interruptTitle')">
-        <IconButton
-          class="narrow-composer-stop"
-          size="sm"
-          :label="t('composer.interrupt')"
-          @click="handleInterrupt"
-        >
-          <Icon name="stop" size="sm" />
-        </IconButton>
-      </Tooltip>
-    </div>
-
-    <div class="chat-layout">
+    <div ref="chatLayout" class="chat-layout">
       <div
         :ref="bindChatPane"
         class="panes chat-scroll"
@@ -2321,6 +2236,16 @@ defineExpose({
           </template>
         </div>
       </div>
+      <ResizeHandle
+        v-show="sideEditor"
+        v-model:width="preferredEditorWidth"
+        :storage-key="STORAGE_KEYS.composerWidth"
+        :min="minEditorWidth"
+        :max="sideEditor ? maxEditorWidth : Infinity"
+        :default-width="defaultEditorWidth"
+        :aria-label="t('composer.resizeEditor')"
+        reverse
+      />
       <ChatDock
         v-if="!showTargetlessComposer"
         v-show="!readingMode"
@@ -2366,9 +2291,14 @@ defineExpose({
         :send-shortcut="composerSendShortcut"
         :composer-capabilities="composerCapabilities"
         :defer-submit-clear="deferSubmitClear"
-        :surface-mode="readingMode ? 'hidden' : composerSurfaceMode"
+        :surface-mode="composerSurfaceMode"
+        :reading-mode="readingMode"
+        :side-editor="sideEditor"
+        :can-dock-right="canDockRight"
+        @toggle-editor-position="toggleEditorPosition"
         :session-title="sessionTitle"
-        :allow-hide="allowComposerHide && !readingMode"
+        :allow-reading="allowReadingSwitch"
+        @enter-reading-mode="emit('enterReadingMode')"
         @toggle-dock-panel="toggleDockPanel($event)"
         @close-dock-panel="closeDockPanel()"
         @open-agent="emit('openAgent', $event)"
@@ -2397,21 +2327,40 @@ defineExpose({
       />
     </div>
 
-    <ReplyOutline v-if="!mobileEditorExpanded" :bottom="readingMode ? 0 : dockHeight" />
-    <!-- "New messages" pill — only visible when scrolled up and new content arrives. -->
-    <Transition name="pill">
-      <button
-        v-if="!mobileEditorExpanded && (showPill || viewingHistory || promptNavigationActive)"
-        class="newmsg-pill"
-        :style="{ bottom: `${readingMode ? 12 : dockHeight + 12}px` }"
-        :aria-label="t('conversation.jumpToLatestAria')"
-        @click="handleReturnToLiveTail"
-      >
-        <Icon class="pill-chevron" name="chevron-down" size="md" />
-        {{ t('conversation.newMessages') }}
-      </button>
-    </Transition>
-
+    <div class="conversation-actions" :class="{ 'reading-actions': readingMode && allowReadingSwitch }">
+      <div v-if="readingMode && allowReadingSwitch" class="reading-editor-actions">
+        <IconButton class="reading-edit" size="lg" :disabled="starting" aria-controls="composer-input"
+          :label="t(composerHasDraft ? 'composer.continueInput' : 'composer.write')"
+          @click="editFromReading">
+          <Icon name="pencil" />
+          <span v-if="composerHasDraft" class="composer-draft-dot" aria-hidden="true" />
+        </IconButton>
+        <Tooltip v-if="showReadingInterrupt" :text="t('composer.interruptTitle')">
+          <IconButton
+            class="reading-stop"
+            size="lg"
+            :label="t('composer.interrupt')"
+            @click="handleInterrupt"
+          >
+            <Icon name="stop" size="sm" />
+          </IconButton>
+        </Tooltip>
+      </div>
+      <ReplyOutline v-if="!mobileEditorExpanded" :bottom="readingMode ? 0 : dockHeight" />
+      <!-- "New messages" pill — only visible when scrolled up and new content arrives. -->
+      <Transition name="pill">
+        <button
+          v-if="!mobileEditorExpanded && (showPill || viewingHistory || promptNavigationActive)"
+          class="newmsg-pill"
+          :style="{ bottom: `${readingMode ? 12 : dockHeight + 12}px` }"
+          :aria-label="t('conversation.jumpToLatestAria')"
+          @click="handleReturnToLiveTail"
+        >
+          <Icon class="pill-chevron" name="chevron-down" size="md" />
+          {{ t('conversation.newMessages') }}
+        </button>
+      </Transition>
+    </div>
   </section>
 </template>
 
@@ -2426,45 +2375,50 @@ defineExpose({
   container-type: inline-size;
 }
 
-.narrow-composer-actions {
-  position: absolute;
-  z-index: var(--z-sticky);
-  top: var(--space-3);
-  left: max(var(--space-4), var(--safe-left));
-  display: flex;
+.conversation-actions { display: contents; }
+/* Keep controls outside the measured transcript so its end marker still
+   represents the visible tail during live updates and host resume. */
+.reading-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-1) max(var(--space-3), var(--safe-right))
+    max(var(--space-2), var(--safe-bottom)) max(var(--space-3), var(--safe-left));
 }
-
+.reading-editor-actions {
+  grid-area: 1 / 1;
+  display: flex;
+  gap: var(--space-2);
+}
+.reading-actions .newmsg-pill {
+  grid-area: 1 / 2;
+  position: static;
+  transform: none;
+}
+.reading-actions :deep(.reply-outline-trigger) {
+  grid-area: 1 / 3;
+  position: static;
+  justify-self: end;
+}
+.reading-edit,
+.reading-stop {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  box-shadow: var(--shadow-sm);
+}
+.reading-stop { color: var(--color-danger); }
 .composer-draft-dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--color-accent);
-}
-
-.narrow-composer-stop {
-  width: 30px;
-  height: 30px;
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  border-color: var(--color-danger-bd);
-  box-shadow: var(--shadow-xs);
-}
-
-.narrow-composer-stop:hover:not(:disabled) {
-  background: var(--color-danger);
-  color: var(--color-text-on-accent);
-  border-color: var(--color-danger);
-}
-
-@media (max-width: 360px) {
-  .narrow-composer-actions {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
 }
 
 .panes {
@@ -2485,8 +2439,13 @@ defineExpose({
   overflow-anchor: none;
 }
 
-/* Chat tab layout: the message list scrolls, while the dock stays as the
-   bottom sibling inside the same chat pane. */
+.side-editor-active .chat-layout { flex-direction: row; }
+.side-editor-active :deep(.toc-compact-trigger) {
+  right: calc(var(--side-editor-width) + var(--space-4));
+}
+.side-editor-active :deep(.reply-outline-trigger) {
+  right: calc(var(--side-editor-width) + max(var(--space-3), var(--safe-right)));
+}
 .chat-layout {
   display: flex;
   flex-direction: column;
@@ -2495,6 +2454,7 @@ defineExpose({
   position: relative;
 }
 .chat-scroll {
+  min-width: 0;
   flex: 1;
   min-height: 0;
   position: relative;
@@ -2750,7 +2710,6 @@ defineExpose({
 .ws-pick-action:hover { background: var(--panel2); color: var(--color-text); }
 .ws-pick-action svg { flex: none; }
 
-/* Chat scroll area: owns only messages; the dock is the bottom sibling. */
 .chat-scroll {
   display: flex;
   flex-direction: column;
@@ -2765,7 +2724,7 @@ defineExpose({
 
 .newmsg-pill {
   position: absolute;
-  left: 50%;
+  left: calc((100% - var(--side-editor-width)) / 2);
   bottom: 12px;
   transform: translateX(-50%);
   display: inline-flex;

@@ -823,7 +823,7 @@ function mobileBack(): boolean {
   else if (mobilePrintPreview.value) closeMobilePrintPreview();
   else if (backFromDialog()) return true;
   else if (detailOpen.value) closeDetail();
-  else if (mobileEditorExpanded.value) conversationPaneRef.value?.collapseEditor();
+  else if (mobileEditorExpanded.value) conversationPaneRef.value?.backFromEditor();
   else return false;
   return true;
 }

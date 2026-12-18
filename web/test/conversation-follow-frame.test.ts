@@ -115,6 +115,6 @@ describe('conversation ordinary follow frame', () => {
     expect(dock).not.toContain('publishDockHeight');
     expect(dock).not.toContain('ref="dockRef"');
     expect(style).not.toContain('--dock-h');
-    expect(pane).toContain('dockHeight.value = dockRef.value?.offsetHeight ?? 0;');
+    expect(pane).toContain('dockHeight.value = sideEditor.value ? 0 : dockRef.value?.offsetHeight ?? 0;');
   });
 });

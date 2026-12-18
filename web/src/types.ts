@@ -458,7 +458,7 @@ export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
 export type PermissionMode = 'manual' | 'auto' | 'yolo';
 
 /** Composer presentation. ConversationPane is the single mutable owner. */
-export type ComposerSurfaceMode = 'compact' | 'expanded' | 'hidden';
+export type ComposerSurfaceMode = 'compact' | 'expanded';
 
 /** Product-level gates for composer controls whose backend semantics differ. */
 export interface ComposerCapabilities {

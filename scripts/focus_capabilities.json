@@ -1037,9 +1037,17 @@
         {
           "path": "web/src/components/chat/Composer.vue",
           "symbol": "toggleExpand"
+        },
+        {
+          "path": "web/src/components/chat/Composer.vue",
+          "symbol": "readReplies"
         }
       ],
       "owner": [
+        {
+          "path": "web/src/components/chat/useComposerLayout.ts",
+          "symbol": "useComposerLayout"
+        },
         {
           "path": "web/src/composables/useComposerDraft.ts",
           "symbol": "useComposerDraft"
@@ -1056,11 +1064,19 @@
         },
         {
           "path": "docs/contracts/focus-web-composer.zh-CN.md",
+          "heading": "桌面分栏编辑"
+        },
+        {
+          "path": "docs/contracts/focus-web-composer.zh-CN.md",
           "heading": "键盘编辑与页面边界"
         },
         {
           "path": "docs/contracts/focus-web-composer.zh-CN.md",
           "heading": "窄屏展开编辑"
+        },
+        {
+          "path": "docs/contracts/focus-web-reading-mode.zh-CN.md",
+          "heading": "阅读工具栏"
         },
         {
           "path": "docs/contracts/focus-web-reading-mode.zh-CN.md",
@@ -4123,6 +4139,10 @@
         }
       ],
       "owner": [
+        {
+          "path": "web/src/components/chat/useComposerLayout.ts",
+          "symbol": "useComposerLayout"
+        },
         {
           "path": "web/src/lib/mobileHost.ts",
           "symbol": "installMobileNavigation"

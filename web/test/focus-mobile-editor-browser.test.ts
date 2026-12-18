@@ -27,12 +27,16 @@ const proseTable = [
   ...Array.from({ length: 5 }, () => `| ${'Wide table cell '.repeat(8)} | ${'More columns '.repeat(8)} | Last cell |`),
 ].join('\n');
 
-async function openPage(width = 390, empty = false, markdown = proseTable, earlierReply?: string) {
+async function openPage(width = 390, empty = false, markdown = proseTable, earlierReply?: string, mobileHost = false) {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width, height: 844 } });
   page.setDefaultTimeout(15_000);
   const errors: string[] = [], submitted: string[] = [];
   let succeed = false, revision = 1, approval = false, socket: WebSocketRoute;
   page.on('pageerror', error => errors.push(error.message));
+  if (mobileHost) await page.addInitScript(() => {
+    window.__focusMobile = { version: 1, instance: '11111111-1111-4111-8111-111111111111',
+      ticket: '22222222-2222-4222-8222-222222222222', features: ['navigation'] };
+  });
   await page.addInitScript(() => {
     let height: number | null = null, top = 0;
     const viewport = window.visualViewport!;
@@ -64,7 +68,9 @@ async function openPage(width = 390, empty = false, markdown = proseTable, earli
     const request = route.request(), parsed = new URL(request.url()), path = parsed.pathname, query = parsed.searchParams;
     let payload: unknown;
     if (path === '/api/client/register') payload = registration();
-    else if (path === '/api/meta') payload = { ...meta, revision, writer_profile: profile };
+    else if (path === '/api/meta') payload = { ...meta, revision, writer_profile: profile,
+      capabilities: { ...meta.capabilities, attachments: true } };
+    else if (path === '/api/attachments') payload = { file_id: 'file-1', name: 'draft.txt', size: 3, media_type: 'text/plain', url: '' };
     else if (path === '/api/settings/next-turn') payload = { runtime_epoch: 'epoch-1', revision, next_turn_settings: meta.next_turn_settings };
     else if (path === '/api/operator-status') payload = { status: 'ok', observed_at: 1, poll_after_seconds: 60, warnings: [], runtime_loop: {} };
     else if (path === '/api/threads') payload = { runtime_epoch: 'epoch-1', revision, scope: query.get('scope') ?? 'global', archived: false, limit: 100, truncated: false, threads: empty ? [] : [source] };
@@ -81,6 +87,7 @@ async function openPage(width = 390, empty = false, markdown = proseTable, earli
     } else if (/^\/api\/threads\/thread-1(?:\/open)?$/.test(path)) {
       const base = snapshot('none', 'thread-1', 1);
       payload = { ...base, revision, thread: source, active_turn_context: null,
+        token_usage_available: true, token_usage: { total: { totalTokens: 200 }, last: { totalTokens: 100 }, modelContextWindow: 1000 },
         pending_requests: approval ? [{ id: 'approval', connection_generation: 1, response_capability: 'cap-a', kind: 'approval',
           method: 'item/commandExecution/requestApproval', thread_id: 'thread-1', owner_thread_id: 'thread-1', turn_id: 'turn-1',
           status: 'pending', title: 'Command approval', params: { command: 'git status' }, agent_name: 'Codex',
@@ -131,6 +138,9 @@ it.each([320, 390])('uses keyboard and full-page space without replacing input o
     await viewport(page, 420, 30);
     await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThan(260);
     expect((await input.boundingBox())!.height).toBeLessThan(350);
+    const controls = page.locator('.toolbar-left, .toolbar-right');
+    expect(await controls.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+    expect(await page.locator('.model-pill b').evaluate(el => el.clientWidth)).toBeGreaterThan(20);
     const send = await page.locator('.send').boundingBox();
     expect(send!.y + send!.height).toBeLessThanOrEqual(450);
     if (width === 390) await page.screenshot({ path: '/tmp/focus-mobile-editor-keyboard.png' });
@@ -154,7 +164,8 @@ it('keeps a failed submission expanded and collapses only after success', async 
   try {
     const input = h.page.locator('textarea:visible');
     await input.fill('Retain until sent');
-    await h.page.locator('.expand-btn:visible').click();
+    await h.page.locator('.read-input-btn').click();
+    await h.page.locator('.reading-edit').click();
     await h.page.locator('.send').click();
     await expect.poll(() => h.submitted.length).toBe(1);
     await expect.poll(async () => h.page.locator('.send').isEnabled()).toBe(true);
@@ -545,6 +556,7 @@ it('expands a new-conversation draft and safely returns to compact after a width
     await page.locator('.expand-btn:visible').click();
     await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThan(650);
     expect(await page.locator('.expanded-editor-title').innerText()).toBe('New conversation');
+    expect(await page.locator('.read-input-btn, .reading-edit, .dock-position-btn').count()).toBe(0);
     expect(await input.inputValue(), 'after expansion').toBe('A new draft');
     await viewport(page, 420);
     await expect.poll(async () => (await input.boundingBox())!.height).toBeLessThan(350);
@@ -806,3 +818,141 @@ it('navigates a long reply across widths and restores the selected section after
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 90_000);
+
+it('switches between a reply section and the same full-page draft, respecting native Back', async () => {
+  const { page, errors, submitted } = await openPage(390, false, longDocument(), undefined, true);
+  try {
+    const input = page.locator('#composer-input');
+    const original = await input.elementHandle();
+    const back = () => page.evaluate(() => window.__focusBack!());
+    const edit = page.locator('.reading-edit');
+    const read = page.locator('.read-input-btn:visible');
+    await read.click();
+    expect(await edit.getAttribute('aria-label')).toBe('Write');
+    const actions = page.locator('.reading-actions');
+    const start = page.locator(latestReply).getByRole('button', { name: 'Read from start' });
+    await expect.poll(async () => {
+      const row = await start.boundingBox(), buttons = await actions.boundingBox();
+      return row && buttons && row.y + row.height <= buttons.y;
+    }).toBe(true);
+    await start.click();
+    await page.locator('.reply-outline-trigger').click();
+    await page.getByRole('button', { name: 'Section 9', exact: true }).click();
+    const heading = page.locator(latestReply + ' h2').filter({ hasText: 'Section 9' });
+    await expect.poll(() => visibleText(page, latestReply + ' h2', 'Section 9')).toBe(true);
+    const position = await heading.evaluate(el => el.getBoundingClientRect().top);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.locator('.newmsg-pill').waitFor();
+      const left = (await page.locator('.reading-editor-actions').boundingBox())!;
+      const center = (await page.locator('.newmsg-pill').boundingBox())!;
+      const right = (await page.locator('.reply-outline-trigger').boundingBox())!;
+      expect(left.x + left.width).toBeLessThanOrEqual(center.x);
+      expect(center.x + center.width).toBeLessThanOrEqual(right.x);
+    }
+    await edit.click();
+    await page.locator('.expanded-editor-collapse').waitFor();
+    expect(await original!.evaluate(el => el === document.activeElement)).toBe(true);
+    await viewport(page, 430);
+    await page.locator('.file-input-hidden').setInputFiles({
+      name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('abc'),
+    });
+    await page.locator('.att-strip').getByText('draft.txt').waitFor();
+    await input.fill(draft + draft);
+    await input.evaluate(el => { el.setSelectionRange(420, 426, 'backward'); el.scrollTop = 320; });
+    await read.click();
+    await viewport(page, 844);
+    await expect.poll(() => heading.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(position, 0);
+    expect(await edit.getAttribute('aria-label')).toBe('Continue input');
+    await edit.locator('.composer-draft-dot').waitFor();
+    expect(await back()).toBe(false);
+    await edit.click();
+    await viewport(page, 430);
+    expect(await original!.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await input.inputValue()).toBe(draft + draft);
+    expect(await page.locator('.att-strip').getByText('draft.txt').isVisible()).toBe(true);
+    expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]))
+      .toEqual([420, 426, 'backward', 320]);
+    await viewport(page, 844);
+    await page.locator('.model-pill').click();
+    await page.locator('.model-dropdown').waitFor();
+    expect(await back()).toBe(true);
+    await page.locator('.model-dropdown').waitFor({ state: 'hidden' });
+    await page.locator('.toc-compact-trigger').click();
+    const history = page.getByRole('dialog', { name: 'Prompt history' });
+    await history.waitFor();
+    expect(await back()).toBe(true);
+    await history.waitFor({ state: 'hidden' });
+    expect(await page.locator('.expanded-editor-collapse').isVisible()).toBe(true);
+    expect(await back()).toBe(true);
+    await edit.waitFor();
+    await page.getByRole('button', { name: 'Exit reading mode', exact: true }).click();
+    await page.locator('.expand-btn:visible').click();
+    expect(await back()).toBe(true);
+    await page.locator('.expand-btn:visible').waitFor();
+    expect(await back()).toBe(false);
+    expect(await input.inputValue()).toBe(draft + draft);
+    expect(submitted).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+it('docks the same editor by available conversation width and remembers the requested width', async () => {
+  const { page, errors, approval } = await openPage(1440);
+  try {
+    const input = page.locator('#composer-input'), pane = page.locator('.panes');
+    const original = await input.elementHandle();
+    const toggle = page.locator('.dock-position-btn');
+    const side = page.locator('.chat-dock.side-editor');
+    const width = async () => (await side.boundingBox())?.width;
+    await input.fill(draft + draft);
+    await toggle.click();
+    await expect.poll(width).toBe(420);
+    expect((await input.boundingBox())!.height).toBeGreaterThan(600);
+    const bar = (await page.locator('.chat-layout > [role=separator]').boundingBox())!;
+    await page.mouse.move(bar.x + 2, bar.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(bar.x - 78, bar.y + 100);
+    await page.mouse.up();
+    await expect.poll(width).toBe(500);
+    await input.evaluate(el => { el.focus(); el.setSelectionRange(0, 0); el.scrollTop = 0; });
+    const before = await pane.evaluate(el => el.scrollTop);
+    await input.press('PageDown');
+    await expect.poll(() => input.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await pane.evaluate(el => el.scrollTop)).toBe(before);
+    approval(true);
+    await side.getByRole('button', { name: /^Allow once/ }).waitFor();
+    expect(await input.isVisible()).toBe(false);
+    approval(false);
+    await input.waitFor();
+    const left = (await pane.boundingBox())!;
+    const history = (await page.locator('.toc-compact-trigger').boundingBox())!;
+    expect(history.x + history.width).toBeLessThanOrEqual(left.x + left.width);
+    await page.locator('[data-reading-mode-toggle]:visible').click();
+    await side.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Exit reading mode', exact: true }).click();
+    await expect.poll(width).toBe(500);
+    await page.setViewportSize({ width: 960, height: 844 });
+    await side.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+    await expect.poll(width).toBe(400);
+    expect((await pane.boundingBox())!.width).toBe(560);
+    await page.setViewportSize({ width: 919, height: 844 });
+    await side.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 920, height: 844 });
+    await expect.poll(width).toBe(360);
+    await page.locator('.model-pill').click();
+    await page.locator('.model-dropdown').waitFor();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect.poll(width).toBe(500);
+    expect(await original!.evaluate(el => el === document.querySelector('#composer-input'))).toBe(true);
+    expect(await input.inputValue()).toBe(draft + draft);
+    await page.reload();
+    await expect.poll(width).toBe(500);
+    await toggle.click();
+    await side.waitFor({ state: 'hidden' });
+    expect(await input.inputValue()).toBe(draft + draft);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);

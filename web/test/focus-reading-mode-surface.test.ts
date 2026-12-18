@@ -69,7 +69,7 @@ describe('Focus page-level reading mode surface', () => {
     expect(pane).toMatch(/<ConversationToc\s+v-if="conversationToc"/u);
     expect(pane).toContain(':inline-visible="!readingMode"');
     expect(pane).toMatch(/<ChatDock\s+v-if="!showTargetlessComposer"\s+v-show="!readingMode"/u);
-    expect(pane).toContain(':surface-mode="readingMode ? \'hidden\' : composerSurfaceMode"');
+    expect(pane).toContain(':reading-mode="readingMode"');
     expect(pane).not.toContain('.con.reading-mode :deep(.chat)');
 
     // The exact async submission and attachment owners stay mounted even while
@@ -314,8 +314,8 @@ describe('Focus page-level reading mode surface', () => {
     expect(pane).toContain(
       "if (count > previous && props.readingMode) emit('exitReadingMode');",
     );
-    expect(pane).toContain(':surface-mode="readingMode ? \'hidden\' : composerSurfaceMode"');
-    expect(pane).toContain('const composerSurfaceMode = ref<ComposerSurfaceMode>(\'compact\');');
+    expect(pane).toContain(':reading-mode="readingMode"');
+    expect(source('../src/components/chat/useComposerLayout.ts')).toContain('const composerSurfaceMode = ref<ComposerSurfaceMode>(\'compact\');');
 
     const readingModeOwner = source('../src/focus/focusReadingMode.ts');
     const enter = between(readingModeOwner, 'function enterReadingMode(): void {', '\n  }\n\n  function requestReadingMode');

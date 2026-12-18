@@ -42,6 +42,13 @@ loading responsibility.
 
 ## Reading toolbar
 
+A confirmed editable conversation with content offers a 44px edit button at the lower left on narrow screens.
+Text or attachments add a draft dot and the accessible name “Continue input”. Stop appears separately beside
+it when interruption is available. Controls sit below the scroll area so live updates follow the visible end of the transcript. Loading, pending questions
+or approvals and a local read-only first screen suppress this entry. Editing opens the
+[full-page input](./focus-web-composer.md#narrow-expanded-editing) directly. Desktop reading temporarily
+hides the side editor. Exiting restores it according to preference and available width.
+
 Wide and narrow reading toolbars offer exit, session switching, Prompt history,
 available exports, runtime details and settings. Narrow layouts use that order;
 wide layouts retain their reversed order. Keep a single row with 30px icon

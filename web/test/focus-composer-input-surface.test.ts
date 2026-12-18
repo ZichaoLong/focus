@@ -105,7 +105,7 @@ describe('Focus Composer input surface', () => {
 
     expect(narrowStyles).toContain('min-height: min(96px, 16dvh);');
     expect(narrowStyles).toContain('max-height: min(96px, 16dvh);');
-    expect(composer).toContain('v-if="narrowViewport || expanded || isGrown"');
+    expect(composer).toContain('v-if="!sideEditor && (narrowViewport || expanded || isGrown)"');
     expect(composer).toContain('max-height: calc(100vh / 4);');
     expect(composer).toContain('overflow-y: auto;');
   });
@@ -117,20 +117,20 @@ describe('Focus Composer input surface', () => {
     const types = source('../src/types.ts');
 
     expect(types).toContain(
-      "export type ComposerSurfaceMode = 'compact' | 'expanded' | 'hidden';",
+      "export type ComposerSurfaceMode = 'compact' | 'expanded';",
     );
-    expect(pane).toContain(
+    expect(source('../src/components/chat/useComposerLayout.ts')).toContain(
       "const composerSurfaceMode = ref<ComposerSurfaceMode>('compact');",
     );
-    expect(pane.match(/:surface-mode="composerSurfaceMode"/gu)).toHaveLength(1);
-    expect(pane).toContain(':surface-mode="readingMode ? \'hidden\' : composerSurfaceMode"');
+    expect(pane.match(/:surface-mode="composerSurfaceMode"/gu)).toHaveLength(2);
+    expect(pane).toContain(':reading-mode="readingMode"');
     expect(pane.match(/@surface-mode-change="setComposerSurfaceMode"/gu)).toHaveLength(2);
     expect(pane.match(/@draft-state="handleComposerDraftState"/gu)).toHaveLength(2);
     expect(dock).toContain(':surface-mode="surfaceMode"');
     expect(dock).toContain("@surface-mode-change=\"emit('surfaceModeChange', $event)\"");
     expect(dock).toContain("@draft-state=\"emit('draftState', $event)\"");
-    expect(composer).toContain("'surface-hidden': surfaceMode === 'hidden'");
-    expect(composer).toContain('.composer.surface-hidden {\n  display: none;\n}');
+    expect(dock).toContain(':reading-mode="readingMode"');
+    expect(composer).not.toContain('surface-hidden');
     expect(composer).toContain(
       "watch(hasDraft, (present) => emit('draftState', present), { immediate: true });",
     );
@@ -145,22 +145,23 @@ describe('Focus Composer input surface', () => {
     expect(dock).not.toContain('v-if="surfaceMode');
   });
 
-  it('restores hidden input for every imperative draft/focus path and new attachments', () => {
+  it('exits reading mode for every imperative draft/focus path and new attachments', () => {
     const pane = source('../src/components/chat/ConversationPane.vue');
     const composer = source('../src/components/chat/Composer.vue');
 
-    expect(pane).toContain("if (composerSurfaceMode.value === 'hidden') {");
+    expect(pane).toContain("if (dragging && props.readingMode) emit('exitReadingMode');");
     expect(pane).toContain("setComposerSurfaceMode('compact');");
     expect(pane).toContain('function loadComposerForEdit(');
     expect(pane).toContain('function loadComposerRecovery(');
     expect(pane).toContain('function focusComposer(): void {');
     expect(pane).toMatch(
-      /function focusComposer\(\): void \{\s+\/\/[\s\S]*?if \(pendingQuestion\.value \|\| pendingApproval\.value\) return;/u,
+      /function focusComposer\(\): void \{\s+if \(pendingQuestion\.value \|\| pendingApproval\.value\) return;/u,
     );
     expect(pane).toContain('watch(attachmentUpload.isDragOver');
     expect(pane).toContain('watch(() => attachmentUpload.attachments.value.length');
-    expect(pane).toContain("watch(() => props.composerSessionId ?? props.sessionId ?? '',");
-    expect(pane).toContain('watch(() => props.narrowViewport,');
+    const layout = source('../src/components/chat/useComposerLayout.ts');
+    expect(layout).toContain("watch(() => props.composerSessionId ?? props.sessionId ?? '',");
+    expect(layout).toContain('watch(() => props.narrowViewport,');
     expect(pane).not.toMatch(
       /watch\(\(\) => props\.composerSessionId[\s\S]*?composerHasDraft\.value = false;/u,
     );
@@ -173,66 +174,37 @@ describe('Focus Composer input surface', () => {
     expect(composer).toContain('loadForEdit(value);\n  return true;');
   });
 
-  it('offers a safe narrow-layout hide/restore surface with a separate hidden Stop action', () => {
+  it('gates reading and editing on an online conversation and keeps a separate Stop action', () => {
     const pane = source('../src/components/chat/ConversationPane.vue');
-    const dock = source('../src/components/chat/ChatDock.vue');
     const composer = source('../src/components/chat/Composer.vue');
-    const toc = source('../src/components/chat/ConversationToc.vue');
-    const button = source('../src/components/ui/Button.vue');
     const en = source('../src/i18n/locales/en/composer.ts');
     const zh = source('../src/i18n/locales/zh/composer.ts');
 
-    expect(composer).toContain('v-if="allowHide"');
+    expect(composer).toContain('v-if="mobileExpanded && allowReading"');
     expect(composer).toContain(':disabled="starting || submissionPending"');
-    expect(composer).toContain('@click="hideComposer"');
-    expect(dock).toContain(':allow-hide="allowHide"');
-    expect(pane).toContain(':allow-hide="allowComposerHide && !readingMode"');
-    expect(pane).toContain(`const allowComposerHide = computed(() => (
-  props.narrowViewport === true
-  && !showTargetlessComposer.value
-  && !props.sessionLoading
-  && props.turns.length > 0
-));`);
-    expect(pane).toContain('const showComposerRestore = computed(() => (');
-    expect(pane).toContain("if (mode === 'hidden' && !allowComposerHide.value) return;");
-    expect(pane).toContain("?.querySelector<HTMLButtonElement>('.narrow-composer-restore')");
-    expect(pane).toContain('narrow-composer-restore');
-    expect(pane).toContain(':class="{ \'has-draft\': composerHasDraft }"');
-    expect(pane).toContain("t(composerHasDraft ? 'composer.continueInput' : 'composer.showInput')");
-    expect(pane).toContain('class="narrow-composer-stop"');
-    expect(pane).toContain('class="narrow-composer-stop"\n          size="sm"');
+    expect(pane).toContain('v-if="readingMode && allowReadingSwitch"');
+    const layout = source('../src/components/chat/useComposerLayout.ts');
+    expect(layout).toContain('props.narrowViewport && props.readingModeEnabled && props.composerReady');
+    expect(layout).toContain('!!props.sessionId && !props.localReadOnly && !props.sessionLoading && props.turns.length > 0');
+    expect(pane).toContain('!!pendingQuestion.value || !!pendingApproval.value');
+    expect(layout).toContain('!interactionPending.value');
+    expect(pane).toContain('class="reading-edit" size="lg"');
+    expect(pane).toContain('class="reading-stop"');
     expect(pane).toContain('@click="handleInterrupt"');
-    expect(pane).toContain(`const showHiddenComposerInterrupt = computed(() => (
-  showComposerRestore.value
-  && (props.running || props.starting || props.interruptEnabled)
-  && props.composerCapabilities?.interrupt !== false
-));`);
-    expect(pane).toContain('<Tooltip v-if="showHiddenComposerInterrupt"');
-    expect(pane).toContain('left: max(var(--space-4), var(--safe-left));');
-    expect(toc).toContain('.toc-compact-trigger.is-narrow { top: var(--space-3); }');
-    expect(toc).toContain('right: var(--space-4);');
-    expect(button).toContain('.ui-button--sm { height: 30px;');
-    expect(pane).not.toContain('.narrow-composer-restore {\n  min-height: 44px;\n}');
-    expect(pane).toContain(`.narrow-composer-stop {
-  width: 30px;
-  height: 30px;`);
-    expect(pane).toContain('@media (max-width: 360px)');
-    expect(pane).toContain('flex-direction: column;');
-    expect(dock).toContain("'composer-hidden': surfaceMode === 'hidden'");
-    expect(dock).toContain('padding-bottom: max(var(--space-3), var(--safe-bottom));');
+    expect(pane).toContain('props.composerCapabilities?.interrupt !== false');
+    expect(pane).toContain('<Tooltip v-if="showReadingInterrupt"');
+    expect(pane).toContain('max(var(--space-2), var(--safe-bottom))');
     expect(composer).toContain('id="composer-input"');
-    expect(composer.match(/aria-controls="composer-input"/gu)).toHaveLength(3);
+    expect(composer.match(/aria-controls="composer-input"/gu)).toHaveLength(2);
     expect(pane).toContain('aria-controls="composer-input"');
     expect(composer).toContain(':aria-label="t(\'composer.inputLabel\')"');
     expect(composer).toContain(`.expand-btn,
-  .hide-input-btn {
+  .read-input-btn {
     width: 44px;
     height: 44px;
   }`);
-    expect(composer).toContain("closeSurfaceOverlays();\n  requestSurfaceMode('hidden');");
-    expect(composer).toContain(
-      '[() => props.surfaceMode, () => props.narrowViewport, () => props.interactionPending]',
-    );
+    expect(composer).toContain('if (reading || interactionPending)');
+    expect(composer).toContain('closeSurfaceOverlays();');
     expect(composer).toContain('Parent-driven resets and wide/narrow transitions');
     expect(composer).toMatch(
       /function collapseAndRefit\(\): void \{[\s\S]*?requestSurfaceMode\('compact'\);/u,
@@ -240,13 +212,13 @@ describe('Focus Composer input surface', () => {
 
     expect(en).toContain("inputLabel: 'Message input'");
     expect(en).toContain("collapseTitle: 'Return to the four-line input'");
-    expect(en).toContain("hideInput: 'Hide input'");
-    expect(en).toContain("showInput: 'Show input'");
+    expect(en).toContain("read: 'Read replies'");
+    expect(en).toContain("write: 'Write'");
     expect(en).toContain("continueInput: 'Continue input'");
     expect(zh).toContain("inputLabel: '消息输入框'");
     expect(zh).toContain("collapseTitle: '收拢为四行输入框'");
-    expect(zh).toContain("hideInput: '隐藏输入框'");
-    expect(zh).toContain("showInput: '显示输入框'");
+    expect(zh).toContain("returnToReading: '返回阅读'");
+    expect(zh).toContain("write: '开始输入'");
     expect(zh).toContain("continueInput: '继续输入'");
   });
 });

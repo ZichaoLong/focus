@@ -17,6 +17,7 @@ import {
   modelThinkingAvailability,
   segmentsFor,
 } from '../../lib/modelThinking';
+import { trackDialog } from '../../composables/dialogStack';
 import { useSlashMenu } from '../../composables/useSlashMenu';
 import { useMentionMenu } from '../../composables/useMentionMenu';
 import { useComposerDraft } from '../../composables/useComposerDraft';
@@ -95,10 +96,12 @@ const props = withDefaults(defineProps<{
   narrowViewport?: boolean;
   /** Exact keyboard chord that may enter the existing submit boundary. */
   sendShortcut?: ComposerSendShortcut;
-  /** Parent-owned presentation state. Hidden keeps this component mounted. */
+  /** The parent keeps this component mounted across presentation changes. */
   surfaceMode?: ComposerSurfaceMode;
-  /** Existing-thread narrow dock may hide; the targetless composer may not. */
-  allowHide?: boolean;
+  readingMode?: boolean;
+  allowReading?: boolean;
+  canDockRight?: boolean;
+  sideEditor?: boolean;
   /** A question/approval has visual priority while this exact owner stays mounted. */
   interactionPending?: boolean;
 }>(), {
@@ -118,7 +121,10 @@ const props = withDefaults(defineProps<{
   narrowViewport: false,
   sendShortcut: DEFAULT_COMPOSER_SEND_SHORTCUT,
   surfaceMode: 'compact',
-  allowHide: false,
+  readingMode: false,
+  allowReading: false,
+  canDockRight: false,
+  sideEditor: false,
   interactionPending: false,
 });
 
@@ -163,6 +169,8 @@ const emit = defineEmits<{
   pickModel: [];
   selectModel: [modelId: string];
   surfaceModeChange: [mode: ComposerSurfaceMode];
+  enterReadingMode: [];
+  toggleEditorPosition: [];
   draftState: [hasDraft: boolean];
   requestInput: [];
 }>();
@@ -776,6 +784,20 @@ function toggleModes(): void {
   setTimeout(() => document.addEventListener('mousedown', onModesDocClick), 0);
 }
 
+// Let the existing host Back stack dismiss the top menu before leaving the editor.
+function trackEditorOverlay(visible: () => boolean, close: () => void): void {
+  watch(() => props.narrowViewport && !props.readingMode && !props.interactionPending && visible(),
+    (open, _previous, onCleanup) => {
+      if (!open) return;
+      trackDialog(close, true);
+      onCleanup(() => trackDialog(close, false));
+    });
+}
+trackEditorOverlay(() => dropdownOpen.value, closeDropdown);
+trackEditorOverlay(() => mentionOpen.value, () => { mentionOpen.value = false; });
+trackEditorOverlay(() => slashOpen.value, () => { slashOpen.value = false; });
+trackEditorOverlay(() => !!previewAttachment.value, closeAttachmentPreview);
+
 function closeSurfaceOverlays(): void {
   slashOpen.value = false;
   mentionOpen.value = false;
@@ -785,18 +807,22 @@ function closeSurfaceOverlays(): void {
   closeAttachmentPreview();
 }
 
-function hideComposer(): void {
-  if (!props.allowHide || props.starting || submissionPending.value) return;
-  textareaRef.value?.blur();
-  closeSurfaceOverlays();
-  requestSurfaceMode('hidden');
+function readReplies(): void {
+  if (!props.allowReading || props.starting || submissionPending.value) return;
+  emit('enterReadingMode');
 }
 
+let readingScrollTop = 0;
+watch(() => props.sessionId, () => { readingScrollTop = 0; });
+
 watch(
-  [() => props.surfaceMode, () => props.narrowViewport, () => props.interactionPending],
-  ([mode, , interactionPending]) => {
-    if (mode === 'hidden' || interactionPending) {
-      textareaRef.value?.blur();
+  [() => props.surfaceMode, () => props.narrowViewport, () => props.interactionPending,
+    () => props.readingMode, () => props.sideEditor],
+  ([, , interactionPending, reading], [, , , wasReading]) => {
+    const input = textareaRef.value;
+    if (reading || interactionPending) {
+      if (reading && !wasReading) readingScrollTop = input?.scrollTop ?? 0;
+      input?.blur();
       closeSurfaceOverlays();
       return;
     }
@@ -807,6 +833,12 @@ watch(
     void nextTick(() => {
       autosize();
       recomputeGrown();
+      // The textarea retains its native selection while hidden. Refocus only
+      // on the explicit reading → full-page edit gesture, after layout settles.
+      if (wasReading && mobileExpanded.value && input && !props.interactionPending && !props.readingMode) {
+        input.focus({ preventScroll: true });
+        input.scrollTop = readingScrollTop;
+      }
     });
   },
 );
@@ -944,7 +976,7 @@ function selectModel(modelId: string): void {
       'drag-over': composerReady && isDragOver,
       expanded,
       'mobile-expanded': mobileExpanded,
-      'surface-hidden': surfaceMode === 'hidden',
+      'fill-editor': mobileExpanded || sideEditor,
     }"
     @dragover="handleDragOver"
     @dragleave="handleDragLeave"
@@ -952,6 +984,7 @@ function selectModel(modelId: string): void {
   >
     <div v-if="mobileExpanded" class="expanded-editor-header">
       <span class="expanded-editor-title">{{ sessionTitle || t('composer.newConversation') }}</span>
+      <button v-if="capabilities.compact" class="compact-chip" @click.stop="emit('compact')">/compact</button>
       <button class="expanded-editor-collapse" type="button"
         :aria-label="t('composer.collapseTitle')" aria-controls="composer-input" aria-expanded="true"
         @pointerdown.prevent @click="toggleExpand">
@@ -1030,9 +1063,9 @@ function selectModel(modelId: string): void {
             @compositionend="handleCompositionEnd"
             @input="handleInput"
           />
-          <div v-show="!mobileExpanded" class="composer-surface-actions">
+          <div v-if="!mobileExpanded" class="composer-surface-actions">
             <button
-              v-if="narrowViewport || expanded || isGrown"
+              v-if="!sideEditor && (narrowViewport || expanded || isGrown)"
               class="expand-btn"
               type="button"
               aria-controls="composer-input"
@@ -1044,16 +1077,16 @@ function selectModel(modelId: string): void {
               <Icon v-if="expanded" name="collapse" size="sm" />
               <Icon v-else name="expand" size="sm" />
             </button>
-            <button
-              v-if="allowHide"
-              class="hide-input-btn"
-              type="button"
-              aria-controls="composer-input"
-              :aria-label="t('composer.hideInput')"
-              :disabled="starting || submissionPending"
-              @click="hideComposer"
-            >
-              <Icon name="chevron-down" size="sm" />
+            <button v-if="allowReading" class="read-input-btn" type="button"
+              :aria-label="t('composer.read')" :title="t('composer.read')"
+              :disabled="starting || submissionPending" @pointerdown.prevent @click="readReplies">
+              <Icon name="file-text" />
+            </button>
+            <button v-if="canDockRight" class="dock-position-btn" type="button"
+              :aria-label="t(sideEditor ? 'composer.dockBottom' : 'composer.dockRight')"
+              :title="t(sideEditor ? 'composer.dockBottom' : 'composer.dockRight')"
+              @pointerdown.prevent @click="emit('toggleEditorPosition')">
+              <Icon :name="sideEditor ? 'panel-collapse' : 'panel-expand'" size="sm" />
             </button>
           </div>
         </div>
@@ -1078,6 +1111,11 @@ function selectModel(modelId: string): void {
 
         <!-- Left: attach + permission + plan -->
         <div class="toolbar-left">
+          <button v-if="mobileExpanded && allowReading" class="read-input-btn" type="button"
+            :aria-label="t('composer.returnToReading')" :title="t('composer.returnToReading')"
+            :disabled="starting || submissionPending" @pointerdown.prevent @click="readReplies">
+            <Icon name="file-text" />
+          </button>
           <IconButton
             v-if="hasUpload"
             size="md"
@@ -1212,7 +1250,7 @@ function selectModel(modelId: string): void {
         <!-- Right: ctx + model -->
         <div class="toolbar-right">
           <!-- Manual compact follows the server-projected action capability. -->
-          <button v-if="capabilities.compact" class="compact-chip" @click.stop="emit('compact')">/compact</button>
+          <button v-if="capabilities.compact && !mobileExpanded" class="compact-chip" @click.stop="emit('compact')">/compact</button>
 
           <!-- Context meter — circular ring only; the full usage (used/max/pct)
                lives in the tooltip. The ring is aria-hidden, so the trigger
@@ -1234,6 +1272,7 @@ function selectModel(modelId: string): void {
           <span
             v-if="status && capabilities.model"
             class="model-pill"
+            :aria-label="status.model + thinkingSuffix"
             :class="{ open: dropdownOpen }"
             role="button"
             tabindex="0"
@@ -1367,17 +1406,14 @@ function selectModel(modelId: string): void {
   transition: background 0.12s;
 }
 
-.composer.surface-hidden {
-  display: none;
-}
-
-/* Keep the same editor mounted while the pane lends it the whole visible page.
-   The shell's existing visualViewport owner handles keyboard/chrome resizing. */
-.composer.mobile-expanded {
+/* Both layouts give the mounted textarea the remaining space. */
+.composer.fill-editor {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+.composer.mobile-expanded {
   padding: var(--safe-top) max(12px, var(--safe-right)) max(8px, var(--safe-bottom)) max(12px, var(--safe-left));
 }
 .expanded-editor-header {
@@ -1412,19 +1448,19 @@ function selectModel(modelId: string): void {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
-.composer.mobile-expanded .composer-card,
-.composer.mobile-expanded .cin-wrap {
+.composer.fill-editor .composer-card,
+.composer.fill-editor .cin-wrap {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
 }
-.composer.mobile-expanded .input-row {
+.composer.fill-editor .input-row {
   flex: 1;
   min-height: 0;
   align-items: stretch;
 }
-.composer.expanded.mobile-expanded .ph {
+.composer.fill-editor .input-row .ph {
   min-height: 0;
   max-height: none;
   /* The draft autosizer may set an inline height. In this layout the row,
@@ -1432,14 +1468,15 @@ function selectModel(modelId: string): void {
   height: 100% !important;
   margin-bottom: 0;
 }
-.composer.mobile-expanded .toolbar { flex: none; }
-.composer.mobile-expanded .att-strip {
+.composer.fill-editor .toolbar { flex: none; }
+.composer.mobile-expanded .toolbar { padding-block: 2px 4px; }
+.composer.fill-editor .att-strip {
   flex: none;
   max-height: 15%;
   overflow-y: auto;
 }
-.composer.mobile-expanded :deep(.slash-menu[role="listbox"]),
-.composer.mobile-expanded :deep(.mention-menu[role="listbox"]) {
+.composer.fill-editor :deep(.slash-menu[role="listbox"]),
+.composer.fill-editor :deep(.mention-menu[role="listbox"]) {
   top: var(--space-2);
   bottom: auto;
   max-height: min(240px, 70%);
@@ -1588,7 +1625,8 @@ function selectModel(modelId: string): void {
 }
 
 .expand-btn,
-.hide-input-btn {
+.dock-position-btn,
+.read-input-btn {
   width: 22px;
   height: 22px;
   display: flex;
@@ -1604,18 +1642,22 @@ function selectModel(modelId: string): void {
 }
 
 .expand-btn:hover,
-.hide-input-btn:hover {
+.dock-position-btn:hover,
+.read-input-btn:hover {
   background: var(--panel2);
   color: var(--color-text);
 }
 
 .expand-btn:focus-visible,
-.hide-input-btn:focus-visible {
+.dock-position-btn:focus-visible,
+.read-input-btn:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-.hide-input-btn:disabled {
+.dock-position-btn svg { transform: scaleX(-1); }
+
+.read-input-btn:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -1786,6 +1828,9 @@ function selectModel(modelId: string): void {
   overflow: hidden;
 }
 
+.fill-editor .toolbar-left { flex: none; }
+.fill-editor .toolbar-right { flex: 1; justify-content: flex-end; }
+
 /* Permission pill */
 .perm-pill {
   display: inline-flex;
@@ -1835,6 +1880,7 @@ function selectModel(modelId: string): void {
 /* Model pill */
 .model-pill {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
@@ -2385,7 +2431,7 @@ function selectModel(modelId: string): void {
     min-width: 0;
   }
   .expand-btn,
-  .hide-input-btn {
+  .read-input-btn {
     width: 44px;
     height: 44px;
   }
@@ -2440,6 +2486,15 @@ function selectModel(modelId: string): void {
   .perm-pill,
   .modes {
     display: none;
+  }
+
+  .toolbar-left { flex: none; }
+  .toolbar-right { flex: 1; justify-content: flex-end; }
+
+  /* Keep the model selectable when the context ring and actions share a short row. */
+  @media (max-width: 380px) {
+    .toolbar-right:has(.ctx-group, .compact-chip) .think-suffix { display: none; }
+    .model-pill { padding-inline: 3px; }
   }
 
   /* Model dropdown in the narrow layout → anchored right with padding */
