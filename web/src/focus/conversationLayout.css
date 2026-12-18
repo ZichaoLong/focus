@@ -36,11 +36,20 @@
   flex: 1;
   min-height: 0;
 }
-.focus-app > .sidebar-toggle-btn {
-  position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
-  z-index: var(--z-sticky);
+.conversation-toolbar {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  font-size: var(--text-sm);
+}
+.collapsed-sidebar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-2);
+  /* Match the summary line and its padding even when the history is open. */
+  min-height: calc(1lh + 2 * var(--space-2));
 }
 .focus-app.narrow-viewport {
   display: flex;

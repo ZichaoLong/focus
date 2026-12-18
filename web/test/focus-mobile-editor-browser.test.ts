@@ -185,6 +185,51 @@ it('keeps the wide expanded editor and visible conversation layout', async () =>
   } finally { await page.close(); }
 }, 45_000);
 
+it('keeps collapsed sidebar actions beside submission history and clear of the workspace', async () => {
+  const { page, errors } = await openPage(960);
+  try {
+    const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true });
+    const expand = page.getByRole('button', { name: 'Expand sidebar', exact: true });
+    const runtime = page.locator('.runtime-details-collapsed-trigger');
+    const summary = page.locator('.timing-history summary');
+    const workspace = page.locator('.ch-ws');
+    const workspaceTop = (await workspace.boundingBox())!.y;
+    await collapse.click();
+    await expect.poll(async () => (await page.locator('.focus-main').boundingBox())!.x).toBe(0);
+    expect((await workspace.boundingBox())!.y).toBeCloseTo(workspaceTop, 0);
+
+    async function checkRow() {
+      const left = (await expand.boundingBox())!, info = (await runtime.boundingBox())!;
+      const history = (await summary.boundingBox())!;
+      expect(left.x + left.width).toBeLessThanOrEqual(info.x);
+      expect(info.x + info.width).toBeLessThanOrEqual(history.x);
+      expect(left.y).toBeCloseTo(info.y, 0);
+      expect(info.y + info.height / 2).toBeCloseTo(history.y + history.height / 2, 0);
+      expect(info.y + info.height).toBeLessThanOrEqual((await workspace.boundingBox())!.y);
+    }
+    await checkRow();
+    await summary.click();
+    await page.locator('.timing-history[open] p').first().waitFor();
+    await checkRow();
+    await runtime.click();
+    await page.locator('.runtime-details-panel .ui-panel-header__close').click();
+    expect(await page.locator('.timing-history[open]').isVisible()).toBe(true);
+    await summary.click();
+
+    await page.setViewportSize({ width: 640, height: 844 });
+    await page.locator('.runtime-details-narrow-trigger').waitFor();
+    expect(await runtime.count()).toBe(0);
+    expect(await expand.count()).toBe(0);
+    await page.setViewportSize({ width: 641, height: 844 });
+    await expand.waitFor();
+    await checkRow();
+    await expand.click();
+    await collapse.waitFor();
+    expect(await runtime.count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
 it.each([1024, 1280, 1550])('keeps the sidebar stationary during native editor paging at %s px', async width => {
   const { page, errors, submitted } = await openPage(width);
   try {

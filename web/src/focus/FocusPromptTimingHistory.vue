@@ -56,7 +56,7 @@ onUnmounted(() => { generation += 1; clearTimeout(timer); });
 </template>
 
 <style scoped>
-.timing-history { padding: var(--space-2) var(--space-4); color: var(--muted); font-size: var(--text-sm); max-height: 40vh; overflow-y: auto; flex-shrink: 0; }
+.timing-history { flex: 1; min-width: 0; padding: var(--space-2) var(--space-4); color: var(--muted); max-height: 40vh; overflow-y: auto; }
 .timing-history summary { cursor: pointer; }
 .timing-history p { margin: var(--space-2) 0; }
 .timing-history-row { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }

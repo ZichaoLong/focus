@@ -208,10 +208,15 @@ onUnmounted(() => {
         <button @click="showList">{{ title }}</button>
         <small role="status">{{ connectionLabel }}</small>
       </aside>
-      <IconButton v-if="!narrow && !reading && layout?.sidebar === 0" class="sidebar-toggle-btn"
-        size="sm" :label="t('narrow.openSwitcher')" @click="showList"><Icon name="panel-expand" /></IconButton>
       <main class="focus-main" @pointerdown.capture="touch" @wheel.capture.passive="touch" @scroll.capture.passive="scroll">
-        <FocusPromptTimingHistory v-if="!reading && (layout?.timing ?? true)" :thread-id="thread" />
+        <div v-if="!reading" class="conversation-toolbar">
+          <div v-if="!narrow && layout?.sidebar === 0" class="collapsed-sidebar-actions">
+            <IconButton class="sidebar-toggle-btn" size="sm" :label="t('narrow.openSwitcher')" @click="showList">
+              <Icon name="panel-expand" />
+            </IconButton>
+          </div>
+          <FocusPromptTimingHistory v-if="layout?.timing ?? true" :thread-id="thread" />
+        </div>
         <ReadingModeControls v-if="reading" saved :narrow-viewport="narrow" :session-title="title" :session-id="thread"
           :summary-export-available="layout?.exports" export-disabled prompt-history-disabled
           :connection-label="connectionLabel" :switcher-open="!!threads" @exit="changeMode(false)" @switch-session="showList">

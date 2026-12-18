@@ -123,7 +123,10 @@ Wire v37 introduced these interfaces; v38 requires `first_output` in diagnostic 
 Details read diagnostics on expansion or explicit refresh, do not reread on milestone notifications while open, and do not
 poll while closed. “Refresh” and “Copy diagnostic details” remain available. A failed refresh retains the previous snapshot
 and labels the failure rather than presenting stale data as fresh. Attempts without messages remain accessible in the
-initially collapsed “Submission history.” Each trace holds at most 20 stages; the writer queue holds
+initially collapsed “Submission history.” In the wide layout outside reading mode, collapsing the sidebar places
+“Expand sidebar” and “Open runtime details” side by side to the left of “Submission history.” Opening the history
+keeps both buttons on the first line, with the working directory and thread name below the history.
+Each trace holds at most 20 stages. The writer queue holds
 512 entries, memory retains 256 traces and 512 observed item keys. Repeated milestones do not write again. No tokens,
 output text or individual stream deltas are recorded. First-output context retains at most 256 turns. A normal submission
 emits at most four submission milestones and one first-output observation result notification.

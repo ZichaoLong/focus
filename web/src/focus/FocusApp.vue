@@ -1113,8 +1113,33 @@ onUnmounted(() => {
       </NarrowTopBar>
 
       <main class="focus-main">
-        <FocusPromptTimingHistory v-if="client.api.promptTimings && !readingMode" v-show="!mobileEditorExpanded"
-          :store="client.api.promptTimings" :thread-id="client.activeThreadId.value" />
+        <div v-if="!readingMode" v-show="!mobileEditorExpanded" class="conversation-toolbar">
+          <div v-if="!isNarrowViewport && sidebarCollapsed" class="collapsed-sidebar-actions">
+            <IconButton
+              class="sidebar-toggle-btn"
+              size="sm"
+              :label="t('sidebar.expandSidebar')"
+              @click="toggleSidebarCollapse"
+            >
+              <Icon name="panel-expand" />
+            </IconButton>
+            <IconButton
+              class="runtime-details-collapsed-trigger"
+              size="sm"
+              :label="t('focus.runtimeDetailsOpen')"
+              @click="openRuntimeDetails"
+            >
+              <Icon name="info" size="sm" />
+              <span
+                class="runtime-details-dot"
+                :class="runtimeDetailsPresentation.tone"
+                aria-hidden="true"
+              />
+            </IconButton>
+          </div>
+          <FocusPromptTimingHistory v-if="client.api.promptTimings"
+            :store="client.api.promptTimings" :thread-id="client.activeThreadId.value" />
+        </div>
         <ReadingModeControls
           v-if="readingMode"
           :connection-label="connectionLabel"
@@ -1279,31 +1304,6 @@ onUnmounted(() => {
           @mobile-editor-expanded-change="mobileEditorExpanded = $event"
         />
       </main>
-
-      <IconButton
-        v-if="!isNarrowViewport && sidebarCollapsed && !readingMode"
-        class="sidebar-toggle-btn"
-        size="sm"
-        :label="t('sidebar.expandSidebar')"
-        @click="toggleSidebarCollapse"
-      >
-        <Icon name="panel-expand" />
-      </IconButton>
-
-      <IconButton
-        v-if="!isNarrowViewport && sidebarCollapsed && !readingMode"
-        class="runtime-details-collapsed-trigger"
-        size="sm"
-        :label="t('focus.runtimeDetailsOpen')"
-        @click="openRuntimeDetails"
-      >
-        <Icon name="info" size="sm" />
-        <span
-          class="runtime-details-dot"
-          :class="runtimeDetailsPresentation.tone"
-          aria-hidden="true"
-        />
-      </IconButton>
 
       <ResizeHandle
         v-if="detailOpen && !detailPanelFullscreen"
@@ -1589,14 +1589,11 @@ onUnmounted(() => {
   text-align: center;
 }
 .runtime-details-collapsed-trigger {
-  position: absolute;
-  top: calc(var(--space-3) + 36px);
-  left: var(--space-3);
-  z-index: var(--z-sticky);
   background: var(--color-surface-raised);
   border-color: var(--color-line);
   box-shadow: var(--shadow-xs);
 }
+.runtime-details-collapsed-trigger,
 .runtime-details-narrow-trigger {
   position: relative;
 }
