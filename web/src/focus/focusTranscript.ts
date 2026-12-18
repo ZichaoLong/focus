@@ -236,8 +236,13 @@ export function createFocusTranscript(options: {
   }
 
   function prepareReload() {
-    if (following && cache.atTail && cache.pageCount > 1 && measuredTail && !restoreTail) {
-      restoreTail = measuredTail;
+    // A resync can overtake the frame measuring a newly restored page.
+    // Keep the original anchor until that frame runs. If it has not arrived
+    // yet, repeated invalidations must share the remaining fill budget.
+    const target = restoreTail ?? measuredTail;
+    if (following && cache.atTail && cache.pageCount > 1 && target
+      && cache.rows.some(row => row.id === target.anchor)) {
+      restoreTail = target;
       restorePending = true;
     }
     cancel();

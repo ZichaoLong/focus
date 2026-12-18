@@ -115,6 +115,37 @@ describe('bounded transcript owner', () => {
     expect(h.owner.tailContext.value).toBeNull();
   });
 
+  it('recovers visible prose when resync overtakes the frame measuring its restored page', async () => {
+    const h = harness(page([row(4)])); await settle();
+    const fill = async (id: number) => {
+      h.read.mockResolvedValueOnce(page([row(id)], { older_cursor: 'before-' + id, fillCost: { reads: 1, bytes: 100 } }));
+      expect(await h.owner.older(h.owner.tailContext.value!.signal)).toBe(true);
+    };
+    await fill(1);
+    h.owner.measureTail(row(1).id, true, 26);
+    h.owner.prepareReload();
+    await h.owner.resumeAfterReload();
+    for (const id of [3, 2, 1]) {
+      expect(h.owner.measureTail(row(id + 1).id, false, 200)).toBe(true);
+      await fill(id);
+    }
+
+    // The target has been installed but the next animation frame has not run.
+    h.owner.prepareReload();
+    h.read.mockResolvedValueOnce(page([row(4)], { older_cursor: 'fresh' }));
+    await h.owner.resumeAfterReload();
+    expect(h.owner.measureTail(row(4).id, false, 200)).toBe(true);
+    await fill(3);
+    expect(h.read.mock.calls.at(-1)![1]?.cursor).toBe('fresh');
+
+    // Another invalidation before the target arrives cannot start a new allowance.
+    h.owner.prepareReload();
+    await h.owner.resumeAfterReload();
+    await fill(3);
+    await fill(2);
+    expect(await h.owner.older(h.owner.tailContext.value!.signal)).toBe(false);
+  });
+
   it('shares the foreground allowance across duplicate wake confirmations and another handshake', async () => {
     const h = harness();
     await settle();
