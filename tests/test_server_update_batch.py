@@ -58,7 +58,7 @@ def test_current_channel_only_reads_verified_metadata(batch, tmp_path):
     assert not client.journal.path.exists()
 
 
-def test_exact_selection_and_reconciliation_after_a_lost_reply(batch, tmp_path):
+def test_exact_selection_and_reconciliation_after_a_lost_reply(batch, tmp_path, monkeypatch):
     client, launch, _ = batch
     with pytest.raises(UpdateError, match="渠道"):
         prepare(client)
@@ -71,6 +71,7 @@ def test_exact_selection_and_reconciliation_after_a_lost_reply(batch, tmp_path):
         prepare(client, "main")
     client.journal.settle(op, "checking", state="ready", phase="ready", resolved_commit=REV,
                           preflight={"batch_request_id": REQUEST, "python_runtime": {"version": "3.11"}})
+    monkeypatch.setattr(update.update_staging, "reusable", lambda *args: True)
     assert prepare(client, "main", op)["operation"]["operation_id"] == op
     assert launch.call_count == 1
     with pytest.raises(UpdateError):

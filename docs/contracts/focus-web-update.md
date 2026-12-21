@@ -23,8 +23,14 @@ and it does not update the Codex app-server or CLI.
 
 ## 2. Check and preflight
 
-`POST /api/update/check` carries a `target` and an optional `commit` for `main`. It creates
-one bounded background check and does not change the current installation or service.
+`POST /api/update/check` accepts `{target,commit,force,previous_operation_id}`. The browser sends the observed operation ID or an empty string when there is none. Legacy `{target,commit}` requests run normal checks. Only the separately confirmed **Force preparation** action sends boolean `force=true` for repair or same-version reinstallation. It bypasses installed and prepared matches. Concurrency checks, preflight and apply confirmation still hold.
+
+Single-instance and batch checks share discovery. An empty main commit queries the branch with `git ls-remote`. Stable verifies only release metadata. Remote queries run outside the lock. Admission rechecks the installation identity, source and observed operation under the lock. A lookup failure or changed observation preserves the previous preparation. An explicit full commit is compared directly. Git resolves a 7 to 39 character prefix in a new checkout to avoid assuming a unique match.
+
+1. A matching installed channel and full revision (also version and build ID for stable) reports an up-to-date or already installed target. The last operation is preserved, including a preparation for another target.
+2. Otherwise a matching `ready` target, source, commit and stable artifact digest require dedicated Python preflight evidence, an independent interpreter and valid offline files. Read-only checks cover the bundle digest, wheel manifest, wheel contents and offline requirements. New preparations also check trial environment file paths, modes, sizes and change times. A match reuses the same ID.
+3. A missing installed identity without a reusable preparation, changed target, invalid preparation or forced check starts one background preparation. Main pins the selected commit and stable pins the artifact SHA-256 from the release manifest. The running installation stays unchanged until apply.
+
 The `main` path clones/fetches the exact commit, builds Web production assets and a local
 bundle; the `stable` path downloads and validates the formal Release bundle. Both complete
 before any shutdown:
@@ -46,7 +52,7 @@ compatibility with the old environment is not sufficient evidence. Only then is
 the operation `ready`, with `python_runtime` in the existing `preflight` object.
 Runtime-cache preparation failures do not change the old service.
 
-At the start of each check, the updater resolves one Node/npm toolchain and reuses
+When building main, the updater resolves one Node/npm toolchain and reuses
 that validated pair for every Web command in the check. Resolution prefers an
 explicit stable toolchain path (`FOCUS_NODE_BIN`/`FOCUS_NPM_BIN`) and the updater
 PATH, then stable fnm/nvm default aliases; it never reads or executes shell startup
@@ -59,7 +65,7 @@ proxy, pip/npm index, and certificate settings together with the Focus roots. It
 forward arbitrary service or provider/API credentials into source-controlled build hooks,
 so preflight uses the same package and network authorities as that user's installation.
 
-A failure is recorded as `failed` while the old service continues running. A successful
+A background preparation failure is recorded as `failed` while the old service continues running. A successful
 check is `ready` for one exact target/commit and has no implicit fallback.
 
 `checking` and `applying` are durable long-running states; they do not mean that the
@@ -75,8 +81,7 @@ second check.
 Preparation offers **Cancel preparation**, retaining the separate main/stable check buttons.
 `POST /api/update/cancel` accepts only exact `{operation_id}` under the existing authentication, same-origin, CSRF and
 document admission. Cancellation targets only that ID's check unit; it does not stop Focus services or cancel an applying
-or uncertain installation. To cover a race with check completion, cancellation also admits the same unapplied `ready`
-operation. An operation already admitted to apply rejects cancellation.
+or uncertain installation. After preparation, confirming **Discard prepared update** uses the same cancellation endpoint and exact ready ID. An operation already admitted to apply rejects cancellation.
 
 Under the same journal lock, cancellation first records `cancelling`, fencing late worker ready/failed publication and apply,
 then asks systemd to stop the entire check cgroup. Check units use `KillMode=control-group` and a bounded stop timeout,
@@ -107,6 +112,12 @@ and installation never started, a new explicit check may replace that stale oper
 An `unknown` apply operation remains blocked for manual inspection and cannot be replaced
 by a new check.
 
+### Staging cleanup
+
+Each installation keeps disposable files under `_global/web-updates/<operation_id>`. After validating the bundle, discard the checkout (including Web dependencies) and build environment. After the trial install, discard the extracted validation files. Apply uses the retained bundle, wheelhouse, manifest, offline requirements and `preflight-venv`. A failed check attempts cleanup. Replacing a ready preparation removes only the original operation's staging.
+
+The initiating service and its replacement can wait in the background for the independent updater to exit. Service startup and subsequent checks also reclaim settled and orphaned directories. Only 32-character lowercase hexadecimal IDs under the managed root qualify. Skip symlinks, verify both check and apply units are inactive without queued jobs, then recheck the operation under lock before deletion. Protect checking, cancelling, ready, applying and unknown operations. Files left while the service is offline can be reclaimed on startup. Log failures for retry, preserving the installation result, shared Python, production environment and journal.
+
 ## 3. Apply, restart, and result
 
 Settings has four top-level sections. Expand About Focus Web inside Server update to inspect the installed build and Codex app-server identity. The update section identifies the instance, target and machine-wide restart. Explicit confirmation submits the full operation ID captured when opening the dialog. Copy is optional and the ID remains selectable.
@@ -121,7 +132,7 @@ without dedicated-Python preflight evidence requires a fresh check.
 The first browser update of a legacy installation still runs the old updater: it
 installs the new code while preserving the original Python. New-version startup
 therefore does not require migration to have finished. After reloading the page,
-check and apply the same full commit again; the new updater performs migration.
+use **Force preparation** for the same full commit and apply it again to perform migration.
 Do not add network migration to service startup, bootstrap-install, or the old
 updater's stopped-service phase. After the second update, cold starts and later
 updates rely on the dedicated Python rather than the original bootstrap Python.
@@ -143,7 +154,7 @@ consume the new static assets.
 ## 4. Wire and lifecycle
 
 `GET /api/update` returns the machine-level source and operation journal, including target
-and operation id. Source, check, cancel
+and operation id. On-demand `staging_bytes` is null during active polling or when unavailable. Only a single-instance check matching an installed or prepared version returns a non-null `check_result` of `{outcome,target,revision,version}` with outcome `current` or `reused`. Neither field is persisted. Refresh status only reads local state. Source, check, cancel
 and apply are authenticated same-origin, CSRF-protected user actions and renew the current
 Web session. The journal does not own thread, writer, approval, or recovery authority.
 Transport loss during the update is a service lifecycle effect, not proof of installation

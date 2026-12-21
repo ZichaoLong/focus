@@ -9,6 +9,14 @@ from unittest.mock import patch
 from bot.installation.update import FocusUpdateController, UpdateError, stop_check_worker, unit_active
 
 
+def setUpModule():
+    lookup = patch("bot.installation.update.resolve_candidate", return_value={
+        "revision": "c" * 40, "version": "", "build_id": "", "digest": "",
+    })
+    lookup.start()
+    unittest.addModuleCleanup(lookup.stop)
+
+
 class UpdateCancellationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()

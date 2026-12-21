@@ -100,7 +100,13 @@ const heading = computed(() => {
     <p v-if="status?.updated_at">
       {{ t('focus.updateLastRecorded', { time: new Date(status.updated_at * 1000).toLocaleString(locale) }) }}
     </p>
+    <p v-if="status && status.staging_bytes !== null">
+      {{ t('focus.updateStaging', { size: formatBytes(status.staging_bytes) }) }}
+    </p>
     <Banner v-if="notice" variant="info">{{ notice }}</Banner>
+    <Banner v-if="status?.check_result?.outcome === 'current' && status.state === 'ready'" variant="warning">
+      {{ t('focus.updatePreviousReady', { target: status.target, revision: status.resolved_commit.slice(0, 12) }) }}
+    </Banner>
     <Banner v-if="stale" variant="warning">{{ t('focus.updateStatusStale') }}</Banner>
     <Banner v-if="status?.state === 'unknown'" variant="warning">{{ t('focus.updateOutcomeUnknown') }}</Banner>
   </div>

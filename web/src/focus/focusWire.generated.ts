@@ -1040,6 +1040,16 @@ export const FOCUS_WEB_RECORDS = {
     ],
     "enumFields": {}
   },
+  "update_check_result": {
+    "typescriptType": "FocusUpdateCheckResult",
+    "requiredFields": [
+      "outcome",
+      "target",
+      "revision",
+      "version"
+    ],
+    "enumFields": {}
+  },
   "update_source": {
     "typescriptType": "FocusUpdateSource",
     "requiredFields": [
@@ -1078,7 +1088,9 @@ export const FOCUS_WEB_RECORDS = {
       "phase",
       "phase_started_at",
       "last_progress_at",
-      "progress"
+      "progress",
+      "check_result",
+      "staging_bytes"
     ],
     "enumFields": {
       "state": "update_state",

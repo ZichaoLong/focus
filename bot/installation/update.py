@@ -8,23 +8,28 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import math
+import os
 import pathlib
 import re
 import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from urllib.parse import urlsplit
 
 from bot.atomic_file import atomic_write_text
 from bot.file_lock import acquire_file_lock, open_lock_file, release_file_lock
+from bot.installation import update_staging
 from bot.installation.update_discovery import installed_build, installation_id, resolve_candidate
 from bot.installation.update_process import UpdateError, UpdateLaunchOutcomeUnknown
 from bot.platform_paths import default_data_root
 
 
+_LOG = logging.getLogger(__name__)
 DEFAULT_SOURCE = "https://github.com/ZichaoLong/focus.git"
 UPDATE_TARGETS = frozenset({"stable", "main"})
 STATES = {"idle", "checking", "cancelling", "cancelled", "ready", "applying", "succeeded", "failed", "unknown"}
@@ -229,9 +234,7 @@ class UpdateJournal:
         write_json(self.path, {**value, "schema": UPDATE_SCHEMA, "updated_at": time.time()})
 
     def directory(self, operation_id: str) -> pathlib.Path:
-        if re.fullmatch(r"[0-9a-f]{32}", operation_id) is None:
-            raise UpdateError("Invalid update operation id")
-        return self.root / "web-updates" / operation_id
+        return update_staging.directory(self.root, operation_id)
 
     def settle(self, operation_id: str, expected: str, **changes) -> None:
         with self.locked():
@@ -377,6 +380,7 @@ class FocusUpdateController:
                 )
                 self.journal.write(value)
         return {**{k: value[k] for k in PUBLIC_FIELDS}, "source": self._source(),
+                "check_result": None, "staging_bytes": None,
                 "restart_required": value["state"] in {"applying", "succeeded", "unknown"} or value["installation_started"],
                 }
 
@@ -386,11 +390,55 @@ class FocusUpdateController:
         operation_id = value["operation_id"]
         if not operation_id:
             return
-        staging = self.journal.directory(operation_id)
-        if staging.is_symlink():
-            raise UpdateError("Unsafe staging directory")
-        if staging.exists():
-            shutil.rmtree(staging)
+        update_staging.remove_tree(self.journal.directory(operation_id))
+
+    def reclaim_staging(self) -> None:
+        """Only reclaim settled or orphaned IDs. Never wait for systemd under the lock."""
+        try:
+            candidates = update_staging.managed_ids(self.journal.root)
+            current = self.journal.read()
+        except (OSError, UpdateError):
+            _LOG.warning("Cannot inspect update staging for cleanup", exc_info=True)
+            return
+        terminal = {"succeeded", "failed", "cancelled"}
+        for operation_id in candidates:
+            if current["operation_id"] == operation_id and current["state"] not in terminal:
+                continue
+            if any(unit_active(f"focus-update-{operation_id}-{mode}.service") is not False
+                   for mode in ("check", "apply")):
+                continue
+            try:
+                with self.journal.locked():
+                    observed = self.journal.read()
+                    if observed["operation_id"] == operation_id and observed["state"] not in terminal:
+                        continue
+                    update_staging.remove_tree(self.journal.directory(operation_id))
+            except (OSError, UpdateError):
+                _LOG.warning("Could not reclaim update %s. Will retry later.", operation_id, exc_info=True)
+
+    def start_cleanup(self) -> None:
+        """Run once on service start and apply admission, including across restart."""
+        if (os.environ.get("FOCUS_LOCAL_UPDATES_ONLY") == "1" or unavailable_reason()
+                or not (self.journal.root / "web-updates").is_dir()):
+            return
+        try:
+            threading.Thread(target=self._cleanup_after_apply, name="focus-update-cleanup", daemon=True).start()
+        except RuntimeError:
+            _LOG.warning("Cannot start update cleanup", exc_info=True)
+
+    def _cleanup_after_apply(self) -> None:
+        # The old service may disappear during install. Its replacement starts
+        # while the worker is still awaiting service readiness. Neither service
+        # can delay startup waiting for that worker or remove its live interpreter.
+        try:
+            current = self.journal.read()
+            if current["state"] in {"applying", "succeeded", "failed"}:
+                deadline = time.monotonic() + 1800
+                while (time.monotonic() < deadline and unit_active(current["unit"]) is True):
+                    time.sleep(1)
+            self.reclaim_staging()
+        except (OSError, UpdateError):
+            _LOG.warning("Cannot verify update outcome for cleanup", exc_info=True)
 
     @staticmethod
     def _recoverable_unknown_check(value: dict) -> bool:
@@ -403,9 +451,15 @@ class FocusUpdateController:
             and unit_active(value["unit"]) is False
         )
 
+    def _with_usage(self, status: dict) -> dict:
+        if status["state"] not in {"checking", "cancelling", "applying"}:
+            status["staging_bytes"] = update_staging.staging_bytes(self.journal.root)
+        return status
+
     def snapshot(self) -> dict:
         with self.journal.locked():
-            return self._snapshot()
+            status = self._snapshot()
+        return self._with_usage(status)
 
     def configure_source(self, url: str, confirmation: str) -> dict:
         validate_source(url)
@@ -431,9 +485,11 @@ class FocusUpdateController:
                     "progress": None,
                 })
             write_json(self.source_path, {"url": url, "branch": "main"})
-            return self._snapshot()
+            status = self._snapshot()
+        return self._with_usage(status)
 
-    def start_check(self, target: str, commit: str | None = None) -> dict:
+    def start_check(self, target: str, commit: str | None = None, force: bool = False,
+                    previous: str | None = None) -> dict:
         if commit is None:
             # Keep direct callers from the pre-target API on the safe main
             # path; browser requests always provide an explicit target.
@@ -443,26 +499,24 @@ class FocusUpdateController:
         requested = validate_commit(commit)
         if target == "stable" and requested:
             raise UpdateError("Stable updates do not accept a commit; choose main for a commit")
-        if reason := unavailable_reason():
-            raise UpdateError(reason)
-        with self.journal.locked():
-            current = self.journal.read()
-            if current["state"] in {"checking", "cancelling", "applying"} or (
-                current["state"] == "unknown"
-                and not self._recoverable_unknown_check(current)
-            ):
-                raise UpdateError("An update is active or its outcome is unknown")
-            return self._start_locked(current, target, requested)
+        status = self._prepare(target, requested=requested, force=force, previous=previous)
+        return self._with_usage(status)
 
-    def _start_locked(self, current: dict, target: str, requested: str, *, preflight: dict | None = None) -> dict:
+    def _start_locked(self, current: dict, target: str, requested: str, *, preflight: dict) -> None:
         operation_id = secrets.token_hex(16)
-        if current["operation_id"]:
-            self._remove_staging(current)
+        self.journal.directory(operation_id)  # Reject a redirected root before replacing any record.
+        # Settled leftovers are handled by reclaim_staging, which also
+        # checks that the applying unit has exited its preflight environment.
+        if current["state"] == "ready":
+            try:
+                self._remove_staging(current)
+            except OSError as exc:
+                raise UpdateError("Could not replace the previous preparation") from exc
         now = time.time()
         value = dict(operation_id=operation_id, target=target, state="checking", requested_commit=requested,
                      resolved_commit="", operation_source=self._source() if target == "main" else None,
                      message="Preparing the update check",
-                     error="", preflight=preflight or {}, updated_at=time.time(), installation_started=False,
+                     error="", preflight=preflight, updated_at=time.time(), installation_started=False,
                      unit=f"focus-update-{operation_id}-check.service", bundle_sha256="",
                      staging_dir="", bundle_path="", wheelhouse_path="", offline_requirements="",
                      phase="starting", phase_started_at=now, last_progress_at=now, progress=None)
@@ -481,7 +535,6 @@ class FocusUpdateController:
             value.update(state="failed", error=str(exc) or "Updater could not be started",
                          phase="failed", phase_started_at=now, last_progress_at=now, progress=None)
             self.journal.write(value)
-        return self._snapshot()
 
     def installation_status(self) -> dict:
         with self.journal.locked():
@@ -499,48 +552,68 @@ class FocusUpdateController:
     def prepare_latest(self, install_id: str, channel: str, previous: str, request_id: str) -> dict:
         if (channel not in {"installed", "main", "stable"} or not re.fullmatch("[a-f0-9]{32}", request_id)):
             raise UpdateError("Invalid batch preparation")
+        return self._prepare(channel, install_id=install_id, previous=previous, request_id=request_id)
+
+    def _prepare(self, channel: str, *, requested: str = "", force: bool = False,
+                 previous: str | None = None, install_id: str = "", request_id: str = "") -> dict:
+        """Discover without the machine lock, then admit exactly the observed operation."""
         if reason := unavailable_reason():
             raise UpdateError(reason)
+        self.reclaim_staging()
         with self.journal.locked():
-            before = self._installation_status_locked()
-            op = before["operation"]
-            if before["installation_id"] != install_id or op["operation_id"] != previous:
+            before = self.journal.read()
+            if ((request_id and installation_id(self.journal.root) != install_id)
+                    or (previous is not None and before["operation_id"] != previous)):
                 raise UpdateError("安装或更新记录已更换，请重新检查")
-            if op["state"] in {"checking", "applying", "cancelling", "unknown"}:
+            if before["state"] in {"checking", "applying", "cancelling"} or (
+                before["state"] == "unknown" and (request_id or not self._recoverable_unknown_check(before))
+            ):
                 raise UpdateError("已有操作进行中或结果待核实，请查看实例的服务端更新")
-            installed = before["installed"]
+            installed = installed_build(self.journal.root)
             if channel == "installed" and not installed:
                 raise UpdateError("没有已安装渠道记录，请选择 main 或 stable")
             target = ("stable" if installed["channel"] == "stable" else "main") if channel == "installed" else channel
             source = self._source() if target == "main" else None
 
-        # Remote I/O never holds the shared journal lock. Compare the full observed
-        # operation and source again before allowing the single-flight transition.
-        candidate = resolve_candidate(target, source, self.journal.root)
+        # A short explicit SHA is resolved unambiguously by Git in the checkout.
+        # It must never be treated as equal on a prefix match alone.
+        candidate = (dict(revision=requested, version="", build_id="", digest="") if requested
+                     else resolve_candidate(target, source, self.journal.root))
+        revision = candidate["revision"]
+        same = (len(revision) == 40 and installed and installed["source_revision"] == revision and
+                installed["channel"] == ("stable" if target == "stable" else "local") and
+                (target == "main" or (installed["build_id"], installed["version"]) ==
+                 (candidate["build_id"], candidate["version"])))
+        reuse = (not force and not same and before["state"] == "ready"
+                 and before["target"] == target and before["resolved_commit"] == revision
+                 and before["operation_source"] == source
+                 and (target == "main" or before["bundle_sha256"] == candidate["digest"])
+                 and update_staging.reusable(self.journal.directory(before["operation_id"]), before))
+
         with self.journal.locked():
-            now = self._installation_status_locked()
-            if before != now or (source and self._source() != source):
+            if (self.journal.read() != before or installed != installed_build(self.journal.root)
+                    or (request_id and installation_id(self.journal.root) != install_id)
+                    or (source and self._source() != source)):
                 raise UpdateError("检查期间安装、更新源或操作已变化，请重新检查")
-            current = self.journal.read()
-            revision = candidate["revision"]
-            same = (installed and installed["source_revision"] == revision and
-                    installed["channel"] == ("stable" if target == "stable" else "local") and
-                    (target == "main" or (installed["build_id"], installed["version"]) ==
-                     (candidate["build_id"], candidate["version"])))
-            if same:
+            if not force and same:
                 outcome = "current"
-            elif (op["state"] == "ready" and op["target"] == target and op["resolved_commit"] == revision
-                  and current["operation_source"] == source and current["preflight"].get("python_runtime") and
-                  (target == "main" or current["bundle_sha256"] == candidate["digest"])):
-                outcome = "prepared"
+            elif reuse:
+                outcome = "reused"
             else:
-                pins = {"batch_request_id": request_id}
+                pins = {"batch_request_id": request_id} if request_id else {}
                 if candidate["digest"]:
                     pins["stable_sha256"] = candidate["digest"]
-                self._start_locked(current, target, revision, preflight=pins)
-                now = self._installation_status_locked()
-                outcome = "prepared"
-            return {**now, "outcome": outcome, "target": target, "revision": revision, "version": candidate["version"]}
+                self._start_locked(before, target, revision, preflight=pins)
+                outcome = "started"
+            if request_id:
+                return {**self._installation_status_locked(),
+                        "outcome": "current" if outcome == "current" else "prepared",
+                        "target": target, "revision": revision, "version": candidate["version"]}
+            status = self._snapshot()
+            if outcome != "started":
+                status["check_result"] = dict(outcome=outcome, target=target, revision=revision,
+                                              version=candidate["version"])
+            return status
 
     def cancel_check(self, operation_id: str) -> dict:
         if reason := unavailable_reason():
@@ -566,7 +639,8 @@ class FocusUpdateController:
             except UpdateError as exc:
                 value["error"] = str(exc)
                 self.journal.write(value)
-            return self._snapshot()
+            status = self._snapshot()
+        return self._with_usage(status)
 
     def apply(self, operation_id: str, confirmation: str) -> dict:
         if reason := unavailable_reason():
@@ -593,4 +667,6 @@ class FocusUpdateController:
                 value.update(state="failed", error=str(exc) or "Updater could not be started",
                              phase="failed", phase_started_at=now, last_progress_at=now, progress=None)
                 self.journal.write(value)
-            return self._snapshot()
+            status = self._snapshot()
+        self.start_cleanup()
+        return status

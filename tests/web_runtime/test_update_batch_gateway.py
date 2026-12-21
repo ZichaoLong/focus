@@ -38,3 +38,25 @@ class BatchUpdateGatewayTests(WebGatewayHarness):
         async with self.session.post(base + "prepare-latest", json=body, headers=headers) as response:
             self.assertEqual(response.status, 409)
             self.assertEqual((await response.json())["error"], {"code": "update_rejected", "message": "查询 main 失败"})
+
+    async def test_single_check_accepts_only_a_boolean_force_and_exact_observed_id(self):
+        check = self.gateway._ports.update_check = Mock(return_value={"check_result": None})
+        url = self.endpoint + "/api/update/check"
+        await self._authenticate()
+        doc = await self._register_document(resume_client_id="", incarnation_id="check")
+        headers = self._client_headers(doc)
+        legacy = {"target": "main", "commit": ""}
+        body = {**legacy, "force": True, "previous_operation_id": "b" * 32}
+        for invalid in [{**legacy, "force": True}, {**body, "force": 1}, {**body, "previous_operation_id": "x"},
+                        {**body, "extra": True}, {**body, "target": []}]:
+            async with self.session.post(url, json=invalid, headers=headers) as response:
+                self.assertEqual(response.status, 400)
+        async with self.session.post(url, json=body, headers=self._client_headers(doc, include_csrf=False)) as response:
+            self.assertGreaterEqual(response.status, 400)
+        check.assert_not_called()
+        async with self.session.post(url, json=body, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+        check.assert_called_once_with("main", "", True, "b" * 32)
+        async with self.session.post(url, json=legacy, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+        check.assert_called_with("main", "", False, None)

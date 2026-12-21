@@ -612,6 +612,38 @@ describe('useFocusWebClient runtime notice routing', () => {
 });
 
 describe('useFocusWebClient update operation state', () => {
+  it('retains the ready operation and shows a discovery failure in settings', async () => {
+    stubBrowser();
+    const fake = testApi();
+    const ready = updateStatus('ready', 'main');
+    vi.mocked(fake.api.checkUpdate).mockRejectedValueOnce(new FocusApiError(
+      'Could not query main', { status: 409, code: 'update_rejected' },
+    ));
+    vi.mocked(fake.api.updateStatus).mockResolvedValue(ready);
+    const client = useFocusWebClient(fake.api);
+    await client.load();
+    await client.refreshUpdateStatus();
+    await client.checkUpdate('main', '');
+    expect(client.updateStatus.value?.operation_id).toBe(ready.operation_id);
+    expect(client.updateNotice.value).toBe('Could not query main');
+    expect(client.updateActionsDisabled.value).toBe(false);
+    client.dispose();
+  });
+
+  it('rereads the operation after losing a force response without replaying it', async () => {
+    stubBrowser();
+    const fake = testApi();
+    const client = useFocusWebClient(fake.api);
+    await client.load();
+    vi.mocked(fake.api.checkUpdate).mockRejectedValueOnce(new Error('lost reply'));
+    vi.mocked(fake.api.updateStatus).mockResolvedValueOnce(updateStatus('checking', 'main'));
+    await client.checkUpdate('main', '', true);
+    expect(fake.api.checkUpdate).toHaveBeenCalledOnce();
+    expect(client.updateStatus.value?.state).toBe('checking');
+    expect(client.updateActionsDisabled.value).toBe(true);
+    client.dispose();
+  });
+
   it('waits for confirmed cancellation before enabling a different target', async () => {
     stubBrowser();
     const fake = testApi();

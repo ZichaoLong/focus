@@ -90,13 +90,13 @@ class WebGatewayRequestFieldDecoderTests(unittest.TestCase):
             request_decoder.decode_update_check_request(
                 {"target": "stable", "commit": ""}
             ),
-            ("stable", ""),
+            ("stable", "", False, None),
         )
         self.assertEqual(
             request_decoder.decode_update_check_request(
                 {"target": "main", "commit": "abcdef1"}
             ),
-            ("main", "abcdef1"),
+            ("main", "abcdef1", False, None),
         )
         invalid = (
             {},

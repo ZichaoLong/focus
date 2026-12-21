@@ -12,7 +12,7 @@ describe('Focus update API', () => {
         : path === '/api/meta' ? meta : {
           source: { url: 'https://example.com/focus.git', branch: 'main' },
           operation_source: null, operation_id: operationId, target: 'stable', state,
-          requested_commit: '', resolved_commit: '', message: '', error: '', preflight: {},
+          requested_commit: '', resolved_commit: '', message: '', error: '', preflight: {}, check_result: null, staging_bytes: null,
           updated_at: 1, restart_required: false, installation_started: false,
           phase: state, phase_started_at: 1, last_progress_at: 1, progress: null,
         };

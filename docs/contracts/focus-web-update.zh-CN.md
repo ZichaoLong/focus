@@ -21,8 +21,15 @@
 
 ## 2. 检查与预检
 
-`POST /api/update/check` 携带 `target` 与（main 可选的）`commit`，只创建一个有界的后台检查操作，
-不改变当前安装或 service。main 操作会在临时目录 clone/fetch 精确 commit、构建 Web production assets
+`POST /api/update/check` 接受 `{target,commit,force,previous_operation_id}`。浏览器发送最近观察到的操作 ID，无记录时为空。旧请求 `{target,commit}` 等价于普通检查。只有独立确认的「强制重新准备」才发送布尔值 `force=true`，用于修复或同版本重装。它跳过已安装和已有准备的判断，仍受并发、预检和应用确认约束。
+
+单实例和批量检查共用服务端逻辑。main 留空时仅用 `git ls-remote` 查询最新提交，stable 仅核验发布元数据。查询期间释放锁，重新取得锁后复核安装身份、源和当前操作。查询失败或观察结果已变化时保留原准备。明确指定的完整提交直接参与比较，7 到 39 位前缀由 Git 在新检出的仓库中解析，不能仅凭前缀推断相等。
+
+1. 渠道和完整提交与已安装记录一致（stable 还需版本及构建标识一致）时返回「已是最新」或「已安装指定提交」。保留最近操作，包括另一目标的待应用准备。
+2. 否则，目标、源、提交和 stable 制品摘要吻合的 `ready` 必须有专用 Python 预检记录、可用的独立解释器和完整的离线文件。只读核对安装包摘要、wheel 清单、文件内容和离线要求。新准备还核对试装环境的文件路径、权限、大小和变更时间。通过后复用原操作 ID。
+3. 没有可复用的准备且无法确认已安装，或用户强制准备时，启动一次后台准备。main 固定目标提交，stable 固定发布清单的制品 SHA-256。确认应用前不改变现有安装。
+
+main 操作会在临时目录 clone/fetch 精确 commit、构建 Web production assets
 和 local bundle；stable 操作下载并验证正式 Release bundle。两者都在停服前完成：
 
 - 对 main：Git、Node/npm 与 Python 可用性以及 package index、代理、证书的实际请求；对 stable：Git/Node
@@ -40,7 +47,7 @@ Python 预检读取目标 wheel 的完整运行时 policy，并在固定 `.pytho
 标准库与基础解释器必须位于 Focus 专属目录，不能以当前旧环境的 wheel 兼容性代替证明。
 预检成功才写入 `ready`，并在既有 `preflight` 中记录 `python_runtime`；缓存准备失败不改变旧服务。
 
-每次 check 开始时，updater 只解析一次 Node/npm 工具链，并在该次 check 的所有
+实际构建 main 时，updater 只解析一次 Node/npm 工具链，并在该次 check 的所有
 Web 命令中复用同一对已验证的可执行文件。解析优先使用 updater 明确收到的稳定
 工具链路径（`FOCUS_NODE_BIN`/`FOCUS_NPM_BIN`）和 PATH，其次才使用 fnm/nvm 的稳定默认 alias；不会读取或执行 shell
 启动文件，也不会在已安装版本中盲选最高版本。解析结果（路径、版本和来源）会
@@ -51,7 +58,7 @@ index 与证书环境，以及 Focus 根目录；不会把 provider/API 凭据�
 转发给 source-controlled build hook。预检因此使用与该部署用户安装相同的网络与依赖
 来源。
 
-失败时 operation 为 `failed`，旧服务继续运行。成功时 operation 为 `ready`，
+后台准备失败时 operation 为 `failed`，旧服务继续运行。成功时 operation 为 `ready`，
 只保留一个精确 target/commit 的 staging 结果，不接受隐式 fallback。
 
 `checking` 与 `applying` 是持久化的长操作状态，不等同于启动 updater 的 HTTP 请求已经结束。
@@ -62,8 +69,7 @@ index 与证书环境，以及 Focus 根目录；不会把 provider/API 凭据�
 
 准备期间提供“取消准备”，main/stable 两个检查按钮保持独立。`POST /api/update/cancel` 只接受
 exact `{operation_id}`，复用认证、同源、CSRF 与 document admission。取消只作用于该 ID 的 check unit，
-不停止 Focus service，也不取消 `applying` 或结果不明的安装。为处理点击与准备完成的竞争，同一个尚未
-应用的 `ready` operation 也可接受取消；进入 apply 的操作必须拒绝取消。
+不停止 Focus service，也不取消 `applying` 或结果不明的安装。准备完成后可确认「放弃已准备的更新」，复用相同的取消接口和完整操作 ID。进入 apply 的操作必须拒绝取消。
 
 取消先在同一 journal 锁下写入 `cancelling`，阻止迟到 worker 发布 ready/failed 或开始应用，再请求
 systemd 停止该检查的整个 cgroup。check unit 使用 `KillMode=control-group` 和有界停止超时，包含自行
@@ -87,6 +93,12 @@ Stable 下载阶段在响应提供大小时报告已收/总字节；Git/npm/pip 
 且尚未进入安装阶段，用户再次显式点击检查可以替换这个旧 operation；apply 阶段的
 `unknown` 始终需要人工检查，不会被新的检查覆盖。
 
+### 暂存文件回收
+
+每套安装的 `_global/web-updates/<operation_id>` 只保存可丢弃的更新文件。安装包通过验证后回收源码（含 Web 依赖）和临时构建环境，离线试装通过后回收预检解压目录。应用时使用保留的安装包、wheelhouse、清单、离线要求和 `preflight-venv`。准备失败时尝试回收，替换就绪准备时只移除原操作的目录。
+
+发起应用的服务及重启后的服务均可在后台等待独立更新进程退出。服务启动和后续检查也会尝试回收已结束及遗留目录。仅处理受管目录内 32 位小写十六进制 ID，跳过符号链接，确认对应检查与应用单元均已停止且没有排队任务，在锁内复核操作后删除。正在检查、取消、等待应用、安装、结果未知的操作受保护。服务离线时遗留文件可在下次启动回收。回收错误记入日志并留待重试，不改写安装结果，不影响共用 Python、生产环境和更新记录。
+
 ## 3. 应用、重启与结果
 
 设置保留四个顶级选项。在「服务端更新」内可展开「关于 Focus Web」查看安装版本和 Codex app-server 身份。更新区显示当前实例、目标和本机重启范围。用户单独点击确认，页面提交打开确认框时记录的完整 ID，无需抄录。剪贴板失败时可长按选取 ID。
@@ -103,7 +115,7 @@ apply transient unit 使用已经试安装目标 Focus 的 `preflight-venv`，�
 记录缺少专属 Python 预检证据时必须重新检查。
 
 旧安装的第一次浏览器更新仍由旧更新器执行，因此只安装新代码并保持原 Python 可用；新版
-启动不强制要求迁移已完成。刷新页面后，对同一个完整 commit 再检查并应用一次，新更新器
+启动不强制要求迁移已完成。刷新页面后，对同一个完整 commit 选择「强制重新准备」并应用一次，新更新器
 才执行上述迁移。不得在服务启动、bootstrap-install 或第一次旧更新器的停服阶段补做网络迁移。
 完成第二次更新后，冷启动和后续更新应只依赖专属 Python；原 bootstrap Python 不再是运行依赖。
 
@@ -114,7 +126,8 @@ service 恢复后完整 reload document，才能使用新的静态资源。
 
 ## 4. Wire 与生命周期
 
-`GET /api/update` 返回 machine-level source 与当前 operation journal（含 target 与 operation id）；source、
+`GET /api/update` 返回 machine-level source 与当前 operation journal（含 target 与 operation id）。
+`staging_bytes` 按需统计暂存占用，活动轮询或暂时无法统计时为 null。`check_result` 仅在本次单实例检查命中已安装或复用时返回 `{outcome,target,revision,version}`，outcome 为 `current` 或 `reused`，其余情况为 null。两者不写入操作记录。「刷新状态」只读取本机状态。source、
 check、cancel、apply 都是 authenticated same-origin、CSRF 保护的用户动作，并续期当前 Web session。
 journal 不授予 thread、writer、approval 或 recovery authority；
 更新期间连接断开只是 service lifecycle 的结果，不得把断线当作安装成功。

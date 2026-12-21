@@ -829,7 +829,21 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     }
   }
 
-  async function checkUpdate(target: 'stable' | 'main', commit: string): Promise<void> {
+  async function reconcilePreparationError(error: unknown): Promise<void> {
+    if (navigation.isDisposed) return;
+    // Discovery can fail before a worker starts, or the reply can disappear
+    // after admission. Only a journal read can refresh the action buttons.
+    updateStatusStale.value = true;
+    if (error instanceof FocusApiError && error.status === 409 && error.code === 'update_rejected') {
+      await reconcileUpdateRejection(error);
+      if (!updateStatusStale.value && !updateOperationActive.value) updateNotice.value = error.message;
+    } else {
+      reportError(error);
+      await readUpdateStatus({ silent: true });
+    }
+  }
+
+  async function checkUpdate(target: 'stable' | 'main', commit: string, force = false): Promise<void> {
     if (updateActionsDisabled.value || navigation.isDisposed || authRequired.value || documentReloadRequired.value) return;
     clearUpdatePoll();
     updateBusy.value = true;
@@ -838,12 +852,20 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     updateApplyStartedAt = 0;
     clearError();
     try {
-      const observed = await api.checkUpdate(target, commit.trim());
+      const observed = await api.checkUpdate(target, commit.trim(), force, updateStatus.value?.operation_id ?? '');
       if (navigation.isDisposed) return;
       installUpdateStatus(observed);
+      const result = observed.check_result;
+      if (result) {
+        const label = result.outcome === 'reused' ? 'focus.updateReused'
+          : target === 'main' && commit.trim() ? 'focus.updateAlreadyInstalled' : 'focus.updateCurrent';
+        updateNotice.value = i18n.global.t(label, {
+          target: result.target, revision: [result.version, result.revision.slice(0, 12)].filter(Boolean).join(' · '),
+        });
+      }
       scheduleUpdatePoll();
     } catch (error) {
-      await reconcileUpdateRejection(error);
+      await reconcilePreparationError(error);
     } finally {
       updateBusy.value = false;
     }
@@ -854,7 +876,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     if (updateBusy.value || updateLoading.value || updateStatusStale.value
       || navigation.isDisposed || authRequired.value || documentReloadRequired.value
       || !operation || operation.operation_id !== operationId || operation.installation_started
-      || (operation.state !== 'checking' && !(operation.state === 'cancelling' && operation.error))) return;
+      || (operation.state !== 'checking' && operation.state !== 'ready' && !(operation.state === 'cancelling' && operation.error))) return;
     clearUpdatePoll();
     updateBusy.value = true;
     updateNotice.value = '';
@@ -863,15 +885,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       const observed = await api.cancelUpdate(operationId);
       if (!navigation.isDisposed) installUpdateStatus(observed);
     } catch (error) {
-      // A lost response cannot prove cancellation. Read the journal, without
-      // replaying the POST or enabling a competing check from stale state.
-      updateStatusStale.value = true;
-      if (error instanceof FocusApiError && error.status === 409 && error.code === 'update_rejected') {
-        await reconcileUpdateRejection(error);
-      } else {
-        if (!reportFatalError(error)) reportError(error);
-        await readUpdateStatus({ silent: true });
-      }
+      await reconcilePreparationError(error);
     } finally {
       updateBusy.value = false;
       scheduleUpdatePoll();

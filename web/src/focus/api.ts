@@ -234,7 +234,7 @@ export interface FocusWebApiPort {
   checkAndroidChannel?(channel: FocusUpdateTarget | 'bundled'): Promise<FocusAndroidChannel>;
   updateStatus(): Promise<FocusUpdateStatus>;
   configureUpdateSource(url: string, confirmation: string): Promise<FocusUpdateStatus>;
-  checkUpdate(target: FocusUpdateTarget, commit: string): Promise<FocusUpdateStatus>;
+  checkUpdate(target: FocusUpdateTarget, commit: string, force: boolean, previous: string): Promise<FocusUpdateStatus>;
   cancelUpdate(operationId: string): Promise<FocusUpdateStatus>;
   applyUpdate(operationId: string, confirmation: string): Promise<FocusUpdateStatus>;
   backendResetPreview(): Promise<FocusBackendResetPreview>;
@@ -478,12 +478,12 @@ export class FocusWebApi implements FocusWebApiPort {
     );
   }
 
-  checkUpdate(target: FocusUpdateTarget, commit: string): Promise<FocusUpdateStatus> {
+  checkUpdate(target: FocusUpdateTarget, commit: string, force: boolean, previous: string): Promise<FocusUpdateStatus> {
     return this.request(
       'update_check',
       decodeFocusUpdateStatus,
       'update check',
-      { body: { target, commit } },
+      { body: { target, commit, force, previous_operation_id: previous } },
     );
   }
 

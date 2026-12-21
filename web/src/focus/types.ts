@@ -150,7 +150,16 @@ export interface FocusUpdatePreparation extends FocusUpdateInstallation {
   version: string;
 }
 
+export interface FocusUpdateCheckResult {
+  outcome: 'current' | 'reused';
+  target: FocusUpdateTarget;
+  revision: string;
+  version: string;
+}
+
 export interface FocusUpdateStatus {
+  check_result: FocusUpdateCheckResult | null;
+  staging_bytes: number | null;
   source: FocusUpdateSource;
   operation_source: FocusUpdateSource | null;
   operation_id: string;

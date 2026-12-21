@@ -79,7 +79,7 @@ const emit = defineEmits<{
   confirmBackendReset: [preview: FocusBackendResetPreview];
   refreshUpdate: [];
   configureUpdateSource: [url: string];
-  checkUpdate: [target: FocusUpdateTarget, commit: string];
+  checkUpdate: [target: FocusUpdateTarget, commit: string, force?: boolean];
   cancelUpdate: [operationId: string];
   applyUpdate: [operationId: string];
 }>();
@@ -521,6 +521,15 @@ function setComposerSendShortcut(value: string): void {
                 {{ t('focus.updateApply') }}
               </Button>
               <Button
+                v-if="updateStatus?.state === 'ready' && updateStatus.operation_id"
+                size="sm"
+                variant="danger-soft"
+                :disabled="updateActionsDisabled"
+                @click="emit('cancelUpdate', updateStatus.operation_id)"
+              >
+                {{ t('focus.updateDiscard') }}
+              </Button>
+              <Button
                 size="sm"
                 variant="secondary"
                 :loading="updateLoading"
@@ -530,8 +539,27 @@ function setComposerSendShortcut(value: string): void {
                 {{ t('focus.updateRefresh') }}
               </Button>
             </div>
-            <dl v-if="updateStatus" class="update-status">
-              <div><dt>{{ t('focus.updateStatus') }}</dt><dd>{{ t(`focus.updateState_${updateStatus.state}`) }}</dd></div>
+            <details class="update-advanced">
+              <summary>{{ t('focus.updateForce') }}</summary>
+              <p class="settings-description">{{ t('focus.updateForceHint') }}</p>
+              <div class="update-actions">
+                <Button
+                  v-for="target in (['main', 'stable'] as const)"
+                  :key="target"
+                  size="sm"
+                  variant="secondary"
+                  :disabled="updateActionsDisabled"
+                  @click="emit('checkUpdate', target, target === 'main' ? updateCommit.trim() : '', true)"
+                >
+                  {{ t('focus.updateForceTarget', { target }) }}
+                </Button>
+              </div>
+            </details>
+            <dl v-if="updateStatus && (!updateStatus.check_result || updateStatus.operation_id)" class="update-status">
+              <div>
+                <dt>{{ t(updateStatus.check_result?.outcome === 'current' ? 'focus.updateLastOperation' : 'focus.updateStatus') }}</dt>
+                <dd>{{ t(`focus.updateState_${updateStatus.state}`) }}</dd>
+              </div>
               <div v-if="updateStatus.target"><dt>{{ t('focus.updateTarget') }}</dt><dd>{{ updateStatus.target }}</dd></div>
               <div v-if="updateStatus.operation_id" class="update-operation-id">
                 <dt>{{ t('focus.updateOperationId') }}</dt>
@@ -548,8 +576,8 @@ function setComposerSendShortcut(value: string): void {
               <div v-if="updateStatus.resolved_commit"><dt>{{ t('focus.updateResolvedCommit') }}</dt><dd><code>{{ updateStatus.resolved_commit }}</code></dd></div>
               <div v-if="updateStatus.installation_started"><dt>{{ t('focus.updateInstallationStarted') }}</dt><dd>{{ t('focus.updateInstallationStartedValue') }}</dd></div>
             </dl>
-            <Banner v-if="updateStatus?.message" variant="info">{{ updateStatus.message }}</Banner>
-            <Banner v-if="updateStatus?.error" variant="danger">{{ updateStatus.error }}</Banner>
+            <Banner v-if="updateStatus?.message && !updateStatus.check_result" variant="info">{{ updateStatus.message }}</Banner>
+            <Banner v-if="updateStatus?.error && !updateStatus.check_result" variant="danger">{{ updateStatus.error }}</Banner>
             <div v-if="updateStatus?.state === 'ready'" class="settings-description">
               {{ t('focus.updateReadyConfirmation', { operation: updateStatus.operation_id }) }}
             </div>
@@ -957,6 +985,8 @@ function setComposerSendShortcut(value: string): void {
   color: var(--color-text);
   font-family: var(--font-mono);
 }
+.update-advanced summary { cursor: pointer; font-size: var(--text-sm); color: var(--color-text-muted); }
+.update-advanced p { margin: var(--space-2) 0; }
 .update-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .update-status { margin: 0; }
 .update-status > div {

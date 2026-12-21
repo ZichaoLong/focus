@@ -20,6 +20,14 @@ from bot.installation.node_toolchain import resolve_node_toolchain
 from bot.installation.update_process import UpdateLaunchOutcomeUnknown
 
 
+def setUpModule():
+    lookup = patch("bot.installation.update.resolve_candidate", return_value={
+        "revision": "c" * 40, "version": "", "build_id": "", "digest": "",
+    })
+    lookup.start()
+    unittest.addModuleCleanup(lookup.stop)
+
+
 class UpdateInputTests(unittest.TestCase):
     def test_commit_accepts_full_or_prefix(self) -> None:
         self.assertEqual(validate_commit("ABCDEF1"), "abcdef1")

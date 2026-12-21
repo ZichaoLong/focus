@@ -30,7 +30,7 @@ export function updateStatus(
     resolved_commit: '',
     message: state === 'checking' ? 'Preparing source and dependencies' : '',
     error: '',
-    preflight: {},
+    preflight: {}, check_result: null, staging_bytes: null,
     updated_at: 1,
     restart_required: state === 'applying',
     installation_started: false,

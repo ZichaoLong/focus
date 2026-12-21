@@ -600,6 +600,7 @@ FOCUS_WEB_RECORDS: Final = (
     _record("android_channel", "FocusAndroidChannel", "release checked_at stale"),
     _record("update_installation", "FocusUpdateInstallation", "installation_id installed request_id operation"),
     _record("update_preparation", "FocusUpdatePreparation", "installation_id installed request_id operation outcome target revision version"),
+    _record("update_check_result", "FocusUpdateCheckResult", "outcome target revision version"),
     _record("update_source", "FocusUpdateSource", "url branch"),
     _record(
         "update_progress",
@@ -611,7 +612,7 @@ FOCUS_WEB_RECORDS: Final = (
         "update_status",
         "FocusUpdateStatus",
         "source operation_source operation_id target state requested_commit resolved_commit message error "
-        "preflight updated_at restart_required installation_started phase phase_started_at last_progress_at progress",
+        "preflight updated_at restart_required installation_started phase phase_started_at last_progress_at progress check_result staging_bytes",
         "state:update_state target:update_target phase:update_phase",
     ),
     _record(

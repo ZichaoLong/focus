@@ -204,7 +204,7 @@ class WebGatewayPorts:
     update_source: Callable[[str, str], dict[str, Any]] | None = None
     update_installation: Callable[[], dict[str, Any]] | None = None
     update_prepare_latest: Callable[[str, str, str, str], dict[str, Any]] | None = None
-    update_check: Callable[[str, str], dict[str, Any]] | None = None
+    update_check: Callable[[str, str, bool, str | None], dict[str, Any]] | None = None
     update_cancel: Callable[[str], dict[str, Any]] | None = None
     update_apply: Callable[[str, str], dict[str, Any]] | None = None
     mobile_record_states: Callable[[list[str]], list[str]] | None = None
@@ -832,8 +832,8 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
     async def _handle_update_check(self, request: web.Request) -> web.Response:
         client_id = self._required_client_id(request)
         body = await request_decoder.decode_json_object(request)
-        target, commit = request_decoder.decode_update_check_request(body)
-        payload = await self._call_update_port("update_check", request, client_id, target, commit)
+        args = request_decoder.decode_update_check_request(body)
+        payload = await self._call_update_port("update_check", request, client_id, *args)
         return web.json_response(payload, headers={"Cache-Control": "no-store"})
 
     async def _handle_update_cancel(self, request: web.Request) -> web.Response:

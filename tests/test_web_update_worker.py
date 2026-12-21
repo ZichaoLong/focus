@@ -97,6 +97,24 @@ class WebUpdateWorkerTests(unittest.TestCase):
         self.factory.assert_not_called()
         self.body.assert_not_called()
 
+    def test_discard_build_inputs_before_apply_preserves_offline_payload(self) -> None:
+        staging = self.journal.directory(self.operation["operation_id"])
+        original = worker.validate_install_bundle
+
+        def validate(*args, **kwargs):
+            for name in ("source", "build-venv", "validated"):
+                (staging / name).mkdir()
+                (staging / name / "scratch").write_text("only needed for build")
+            return original(*args, **kwargs)
+
+        with patch.object(worker, "validate_install_bundle", side_effect=validate):
+            operation = self._ready()
+        self.assertEqual({item.name for item in staging.iterdir()},
+                         {"install", "preflight-venv", "wheelhouse", "wheels.json", "offline-requirements.txt"})
+        self._apply(operation)
+        self.assertEqual(self.journal.read()["state"], "succeeded")
+        self.assertTrue(staging.is_dir())
+
     def test_runtime_or_offline_install_failure_keeps_service_untouched(self) -> None:
         for failing in (self.ensure, self.offline, self.pip_check):
             with self.subTest(failing=failing):

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+import { useConfirmDialog } from '../composables/useConfirmDialog';
 import type { ColorScheme } from '../composables/client/useAppearance';
 import type { ComposerSendShortcut } from '../components/chat/composerSendShortcut';
 import FocusSettingsDialog from './FocusSettingsDialog.vue';
 import type { useFocusWebClient } from './useFocusWebClient';
-import type { FocusBackendResetPreview } from './types';
+import type { FocusBackendResetPreview, FocusUpdateTarget } from './types';
 
 type FocusClient = ReturnType<typeof useFocusWebClient>;
 
@@ -22,6 +24,38 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>();
+const { t } = useI18n();
+const { confirm } = useConfirmDialog();
+
+async function cancelPreparation(operationId: string): Promise<void> {
+  const operation = props.client.updateStatus.value;
+  if (!operation || operation.operation_id !== operationId) return;
+  if (operation.state === 'ready' && !await confirm({
+    title: t('focus.updateDiscardTitle'),
+    message: t('focus.updateDiscardMessage', {
+      target: operation.target, revision: operation.resolved_commit.slice(0, 12),
+    }),
+    confirmLabel: t('focus.updateDiscard'),
+    cancelLabel: t('focus.cancel'),
+    variant: 'danger',
+    defaultAction: 'cancel',
+  })) return;
+  await props.client.cancelUpdate(operationId);
+}
+
+async function checkUpdate(target: FocusUpdateTarget, commit: string, force = false): Promise<void> {
+  const operation = props.client.updateStatus.value;
+  if (force && !await confirm({
+    title: t('focus.updateForceTitle'),
+    message: t('focus.updateForceMessage', { target: [target, commit].filter(Boolean).join(' ') }),
+    confirmLabel: t('focus.updateForce'),
+    cancelLabel: t('focus.cancel'),
+    variant: 'danger',
+    defaultAction: 'cancel',
+  })) return;
+  if (operation?.operation_id !== props.client.updateStatus.value?.operation_id) return;
+  await props.client.checkUpdate(target, commit, force);
+}
 </script>
 
 <template>
@@ -73,8 +107,8 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>();
     @confirm-backend-reset="props.confirmBackendReset"
     @refresh-update="props.client.refreshUpdateStatus"
     @configure-update-source="props.confirmUpdateSource"
-    @check-update="(target, commit) => props.client.checkUpdate(target, commit)"
-    @cancel-update="props.client.cancelUpdate($event)"
+    @check-update="checkUpdate"
+    @cancel-update="cancelPreparation"
     @apply-update="props.confirmFocusUpdate"
   />
 </template>

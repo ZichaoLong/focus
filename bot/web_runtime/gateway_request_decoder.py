@@ -294,10 +294,16 @@ def decode_update_source_request(body: dict[str, Any]) -> tuple[str, str]:
     return body["url"], body["confirmation"]
 
 
-def decode_update_check_request(body: dict[str, Any]) -> tuple[str, str]:
+def decode_update_check_request(body: dict[str, Any]) -> tuple[str, str, bool, str | None]:
+    fields = {"target", "commit"}
+    previous = body.get("previous_operation_id")
     if (
-        set(body) != {"target", "commit"}
-        or body.get("target") not in {"stable", "main"}
+        (set(body) != fields and not (
+            set(body) == fields | {"force", "previous_operation_id"}
+            and type(body["force"]) is bool and isinstance(previous, str)
+            and (not previous or re.fullmatch("[0-9a-f]{32}", previous))
+        ))
+        or body.get("target") not in ("stable", "main")
         or not isinstance(body.get("commit"), str)
     ):
         raise WebRuntimeError(
@@ -311,7 +317,7 @@ def decode_update_check_request(body: dict[str, Any]) -> tuple[str, str]:
             code="invalid_update_check_request",
             status=400,
         )
-    return str(body["target"]), body["commit"]
+    return str(body["target"]), body["commit"], body.get("force", False), previous
 
 
 def decode_update_prepare_latest(body: dict[str, Any]) -> tuple[str, str, str, str]:

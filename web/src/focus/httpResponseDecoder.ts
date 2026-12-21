@@ -598,6 +598,7 @@ export const decodeFocusUpdateStatus: FocusHttpDecoder<FocusUpdateStatus> = (val
   if (
     !isRequiredRecord('update_status', value)
     || !hasExactRequiredFields('update_status', value)
+    || (value.staging_bytes !== null && !isNonNegativeSafeInteger(value.staging_bytes))
     || !isFocusWebWireEnum('update_state', value.state)
     || (value.target !== '' && !isFocusWebWireEnum('update_target', value.target))
     || !isFocusUpdateSource(value.source)
@@ -620,6 +621,14 @@ export const decodeFocusUpdateStatus: FocusHttpDecoder<FocusUpdateStatus> = (val
     || !isNonNegativeFiniteNumber(value.last_progress_at)
     || (value.progress !== null && !isFocusUpdateProgress(value.progress))
   ) return null;
+  const result = value.check_result;
+  if (result !== null && (!isRequiredRecord('update_check_result', result)
+    || !hasExactRequiredFields('update_check_result', result)
+    || (result.outcome !== 'current' && result.outcome !== 'reused')
+    || !isFocusWebWireEnum('update_target', result.target) || !hasString(result, 'version')
+    || typeof result.revision !== 'string' || !COMMIT_PATTERN.test(result.revision)
+    || (result.outcome === 'reused' && (value.state !== 'ready'
+      || result.revision !== value.resolved_commit || result.target !== value.target)))) return null;
   if (value.operation_id === '' && value.operation_source !== null) return null;
   if (value.operation_id !== '' && value.target === 'main' && value.operation_source === null) return null;
   if (value.operation_id !== '' && value.target === 'stable' && value.operation_source !== null) return null;

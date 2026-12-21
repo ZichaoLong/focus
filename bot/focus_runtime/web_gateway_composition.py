@@ -37,6 +37,7 @@ def compose_web_gateway(
     """Build the Gateway without exposing its port catalog to the root."""
 
     update_controller = FocusUpdateController(global_data_root=global_data_dir())
+    update_controller.start_cleanup()
 
     def abandon_prepared_prompt(prepared: Any) -> bool:
         dispatcher = ingress()

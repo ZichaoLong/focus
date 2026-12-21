@@ -25,6 +25,7 @@ afterAll(async () => {
 });
 
 const cases = [
+  { mode: 'smart', width: 390 }, { mode: 'smart', width: 1280 },
   { mode: 'normal', width: 1280 }, { mode: 'lost', width: 1280 },
   { mode: 'ready', width: 390 }, { mode: 'normal', width: 390 }, { mode: 'applying', width: 390 },
 ];
@@ -35,12 +36,12 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
   const source = { url: 'https://example.com/focus.git', branch: 'main' };
   let status: FocusUpdateStatus = {
     source, operation_source: null, operation_id: '', target: '', state: 'idle',
-    requested_commit: '', resolved_commit: '', message: '', error: '', preflight: {},
+    requested_commit: '', resolved_commit: '', message: '', error: '', preflight: {}, check_result: null, staging_bytes: null,
     updated_at: Date.now() / 1000, restart_required: false, installation_started: false,
     phase: 'idle', phase_started_at: Date.now() / 1000, last_progress_at: Date.now() / 1000, progress: null,
   };
-  if (mode === 'ready') status = { ...status, target: 'main', operation_source: source,
-    operation_id: 'd'.repeat(32), resolved_commit: 'e'.repeat(40), state: 'ready', phase: 'ready' };
+  if (mode === 'ready' || mode === 'smart') status = { ...status, target: 'main', operation_source: source,
+    operation_id: 'd'.repeat(32), staging_bytes: 640 * 1024 * 1024, resolved_commit: 'e'.repeat(40), state: 'ready', phase: 'ready' };
   if (mode === 'applying') status = { ...status, target: 'main', operation_source: source,
     operation_id: 'c'.repeat(32), state: 'applying', phase: 'apply_install', installation_started: true, restart_required: true };
   page.on('pageerror', error => errors.push(error.message));
@@ -60,6 +61,12 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
     else if (path === '/api/threads') payload = { runtime_epoch: 'epoch-1', revision: 0, scope: 'current', archived: false, limit: 100, truncated: false, threads: [] };
     else if (path === '/api/update') payload = status;
     else if (path === '/api/update/check') {
+      if (mode === 'smart' && !body.force) {
+        const current = body.target === 'stable';
+        payload = { ...status, check_result: { outcome: current ? 'current' : 'reused',
+          target: body.target, revision: current ? '1'.repeat(40) : status.resolved_commit, version: current ? '1.2' : '' } };
+        await route.fulfill({ json: payload }); return;
+      }
       status = { ...status, target: body.target, state: 'checking', phase: body.target === 'stable' ? 'release_download' : 'source_clone',
         operation_id: body.target === 'stable' ? 'a'.repeat(32) : 'b'.repeat(32), operation_source: body.target === 'main' ? source : null };
       payload = status;
@@ -67,6 +74,11 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
       status = { ...status, state: 'applying', phase: 'apply_validate' };
       await route.abort('connectionreset'); return;
     } else if (path === '/api/update/cancel') {
+      if (mode === 'smart') {
+        expect(body).toEqual({ operation_id: 'd'.repeat(32) });
+        status = { ...status, state: 'cancelled', phase: 'cancelled', staging_bytes: 0 };
+        await route.fulfill({ json: status }); return;
+      }
       expect(body).toEqual({ operation_id: 'a'.repeat(32) });
       status = { ...status, state: 'cancelling', phase: 'cancelling' };
       if (mode === 'lost') { await route.abort('connectionreset'); return; }
@@ -95,6 +107,37 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
     }
     const main = page.getByRole('button', { name: 'Check and prepare main', exact: true });
     const stable = page.getByRole('button', { name: 'Check and prepare stable', exact: true });
+    if (mode === 'smart') {
+      await page.getByText('Update staging uses 640 MiB').waitFor();
+      await stable.click();
+      await page.getByText(/stable is up to date.*1.2.*111111111111/).waitFor();
+      await page.getByText(/previous preparation for main eeeeeeeeeeee/).waitFor();
+      await main.click();
+      await page.getByText(/Reused the prepared main update.*eeeeeeeeeeee/).waitFor();
+      const discard = page.getByRole('button', { name: 'Discard prepared update', exact: true });
+      await discard.click();
+      const dialog = page.getByRole('dialog', { name: 'Discard this preparation?' });
+      await dialog.getByText(/main eeeeeeeeeeee/).waitFor();
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      expect(posts.filter(p => p.path === '/api/update/cancel')).toHaveLength(0);
+      await discard.click();
+      await dialog.getByRole('button', { name: 'Discard prepared update' }).click();
+      await page.getByText('Update staging uses 0 B').waitFor();
+      await page.locator('.update-advanced summary').click();
+      await page.getByRole('button', { name: 'Prepare main again' }).click();
+      const force = page.getByRole('dialog', { name: 'Force a new preparation?' });
+      await force.getByRole('button', { name: 'Force preparation' }).click();
+      await page.getByRole('button', { name: 'Cancel preparation', exact: true }).waitFor();
+      expect(posts.filter(p => p.path === '/api/update/check').map(p => p.body)).toEqual([
+        { target: 'stable', commit: '', force: false, previous_operation_id: 'd'.repeat(32) },
+        { target: 'main', commit: '', force: false, previous_operation_id: 'd'.repeat(32) },
+        { target: 'main', commit: '', force: true, previous_operation_id: 'd'.repeat(32) },
+      ]);
+      expect(posts.filter(p => p.path === '/api/update/apply')).toHaveLength(0);
+      expect(await page.locator('.update-card').evaluateAll(cards => cards.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+      expect(errors).toEqual([]);
+      return;
+    }
     if (mode === 'ready') {
       await page.getByRole('button', { name: 'Apply update and restart' }).click();
       const confirm = page.getByRole('dialog', { name: 'Apply this Focus update?', exact: true })
@@ -138,7 +181,8 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
     await main.click();
     await cancel.waitFor();
     expect(posts.filter(p => p.path === '/api/update/check').map(p => p.body)).toEqual([
-      { target: 'stable', commit: '' }, { target: 'main', commit: '' },
+      { target: 'stable', commit: '', force: false, previous_operation_id: '' },
+      { target: 'main', commit: '', force: false, previous_operation_id: 'a'.repeat(32) },
     ]);
     expect(posts.filter(p => p.path === '/api/update/cancel')).toHaveLength(1);
     expect(posts.filter(p => p.path === '/api/update/apply')).toEqual([]);

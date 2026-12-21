@@ -22,7 +22,7 @@ def seal_wheelhouse(root: pathlib.Path) -> None:
     atomic_write_text(root.parent / "wheels.json", json.dumps(records), mode=0o600)
 
 
-def verify_wheelhouse(root: pathlib.Path) -> tuple[pathlib.Path, int, int]:
+def verify_wheelhouse(root: pathlib.Path, *, read_only: bool = False) -> tuple[pathlib.Path, int, int]:
     try:
         raw = (root.parent / "wheels.json").read_bytes()
         if len(raw) > 65536:
@@ -56,7 +56,11 @@ def verify_wheelhouse(root: pathlib.Path) -> tuple[pathlib.Path, int, int]:
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         raise UpdateError("Prepared wheelhouse failed integrity verification; check again") from exc
     target = root.parent / "offline-requirements.txt"
-    atomic_write_text(target, "".join(requirements), mode=0o600)
+    if read_only:
+        if target.read_bytes() != "".join(requirements).encode():
+            raise UpdateError("Prepared offline requirements have changed")
+    else:
+        atomic_write_text(target, "".join(requirements), mode=0o600)
     return target, expanded, inodes
 
 

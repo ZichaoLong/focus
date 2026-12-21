@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import logging
 import os
 import pathlib
 import shutil
@@ -24,6 +25,7 @@ from bot.installation.python_runtime import (
     verify_python,
 )
 from bot.installation.update import UpdateJournal
+from bot.installation.update_staging import discard_build_files, environment_stamp
 from bot.installation.update_process import UpdateError, run
 from bot.manage_cli.install_surface import create_managed_install_transaction
 from bot.platform_paths import default_data_root
@@ -205,6 +207,7 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
             web_status = "passed"
         report("bundle_validate", "Validating the prepared Focus bundle")
         validated = validate_install_bundle(bundle, extraction_dir=root / "validated")
+        discard_build_files(root, "source", "build-venv")
         report("python_preflight", "Preparing the complete dedicated Focus Python runtime")
         policy = runtime_policy(validated.wheel_path)
         runtime_python = ensure_python(policy, default_data_root(), staging_root=root)
@@ -226,6 +229,7 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
         run([str(python), "-I", "-c",
              "import bot.focus_runtime.runtime; import bot.web_runtime.gateway"], cwd=root, label="Focus runtime import check")
         run([str(python), "-I", "-m", "bot.focusctl", "--help"], cwd=root, label="Focus CLI startup check")
+        discard_build_files(root, "validated")
         report("final_disk_check", "Rechecking staged disk and inode capacity")
         _disk((journal.root, default_data_root()), staged=bundle.stat().st_size + expanded)
         digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
@@ -237,7 +241,7 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
                        preflight={**operation["preflight"], "target": target, "git": git_status, "node": node_preflight.get("status", "skipped"),
                                   "npm": node_preflight.get("status", "skipped"), "web_build": web_status,
                                   "pip": "passed", "disk": "passed", "node_toolchain": node_preflight,
-                                  "python_runtime": runtime_info,
+                                  "python_runtime": runtime_info, "environment_stamp": environment_stamp(preflight_venv),
                                   "free_bytes": disk["free_bytes"], "free_inodes": disk["free_inodes"], "wheelhouse_files": wheel_inodes},
                        bundle_sha256=digest, staging_dir=str(root), bundle_path=str(bundle),
                        wheelhouse_path=str(wheelhouse), offline_requirements=str(offline_req), installation_started=False)
@@ -250,7 +254,10 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
             # Cancellation owns cleanup after the entire worker cgroup exits.
             # A late worker must neither publish ready/failed nor reopen admission.
             return
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            shutil.rmtree(root)
+        except OSError:
+            logging.getLogger(__name__).warning("Could not remove failed update staging", exc_info=True)
 
 
 def _apply(journal: UpdateJournal, operation: dict) -> None:

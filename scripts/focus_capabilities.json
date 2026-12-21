@@ -3887,6 +3887,14 @@
           "symbol": "FocusUpdateController.prepare_latest"
         },
         {
+          "path": "bot/installation/update.py",
+          "symbol": "FocusUpdateController._prepare"
+        },
+        {
+          "path": "bot/installation/update_staging.py",
+          "symbol": "reusable"
+        },
+        {
           "path": "bot/installation/update_discovery.py",
           "symbol": "resolve_candidate"
         },
@@ -3939,7 +3947,8 @@
           "targets": [
             "tests/test_web_update_controller.py",
             "tests/test_web_update_worker.py",
-            "tests/test_focus_web_wire_catalog.py"
+            "tests/test_focus_web_wire_catalog.py",
+            "tests/test_web_update_staging.py"
           ]
         },
         {
@@ -3964,6 +3973,106 @@
           "path": "mobile/README.md",
           "heading": "批量更新设备验收"
         }
+      ]
+    },
+    "focus-web-updates": {
+      "entry": [
+        {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_update_check"
+        },
+        {
+          "path": "web/src/focus/FocusSettingsSurface.vue",
+          "symbol": "checkUpdate"
+        }
+      ],
+      "owner": [
+        {
+          "path": "bot/installation/update.py",
+          "symbol": "FocusUpdateController.start_check"
+        },
+        {
+          "path": "bot/installation/update.py",
+          "symbol": "FocusUpdateController._prepare"
+        },
+        {
+          "path": "bot/installation/update_staging.py",
+          "symbol": "reusable"
+        },
+        {
+          "path": "bot/installation/update.py",
+          "symbol": "FocusUpdateController.reclaim_staging"
+        },
+        {
+          "path": "bot/installation/update_worker.py",
+          "symbol": "_check"
+        },
+        {
+          "path": "bot/installation/update_worker.py",
+          "symbol": "_apply"
+        },
+        {
+          "path": "web/src/focus/httpResponseDecoder.ts",
+          "symbol": "decodeFocusUpdateStatus"
+        },
+        {
+          "path": "web/src/focus/useFocusWebClient.ts",
+          "symbol": "useFocusWebClient"
+        }
+      ],
+      "contract": [
+        {
+          "path": "docs/contracts/focus-web-update.zh-CN.md",
+          "heading": "2. 检查与预检"
+        },
+        {
+          "path": "docs/contracts/focus-web-update.zh-CN.md",
+          "heading": "3. 应用、重启与结果"
+        }
+      ],
+      "focused-test": [
+        {
+          "runner": "pytest",
+          "targets": [
+            "tests/test_web_update_controller.py",
+            "tests/test_web_update_staging.py",
+            "tests/test_web_update_worker.py",
+            "tests/test_web_update_cancel.py",
+            "tests/web_runtime/test_update_batch_gateway.py",
+            "tests/test_web_gateway_request_decoder.py"
+          ]
+        },
+        {
+          "runner": "vitest",
+          "targets": [
+            "web/test/focus-update-api.test.ts",
+            "web/test/focus-update-cancel-browser.test.ts",
+            "web/test/focus_client/owners/use-focus-web-client.test.ts"
+          ]
+        }
+      ],
+      "sentinel": [
+        {
+          "runner": "pytest",
+          "targets": [
+            "tests/test_server_update_batch.py",
+            "tests/test_focus_web_wire_catalog.py"
+          ]
+        },
+        {
+          "runner": "vitest",
+          "targets": [
+            "web/test/focus-mobile-server-updates.test.ts"
+          ]
+        }
+      ],
+      "guard": [
+        "dependency-direction",
+        "import-cycles",
+        "source-context",
+        "web-dependency-direction",
+        "web-typecheck",
+        "web-wire"
       ]
     },
     "focus-mobile-offline-records": {

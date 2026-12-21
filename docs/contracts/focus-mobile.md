@@ -59,6 +59,8 @@ Temporary directories are removed after use. The next check cleans up any left b
 
 ## Managing server updates across entries
 
+Single-instance and batch checks share version comparison, prepared file validation and staging cleanup. An up-to-date installation skips downloads. To discard a preparation or force a reinstall, open Server update in the individual instance settings.
+
 Manage instances → Server updates opens a bundled local dashboard. Each request uses a short-lived `/focus-update.html` document in the entry's own Web profile. It registers with a separate client hint, calls same-origin update endpoints and is released after the call. It has no native bridge or conversation WebSocket. Only the restricted probe can answer matching saved Basic challenges. Login and reauthorization take place in the individual entry. Older servers can upgrade from their instance settings.
 
 Check and prepare all reads installation IDs from every entry. Check and prepare selected reads only entries marked for checking, including entries that have never been checked or whose last check failed. Both actions group aliases by installation ID and query the selected channel once per selected installation. The update checkboxes on ready installations are independent of the check selection. On confirmation, the app submits the exact ready operation IDs for the installations marked for update in sequence.
