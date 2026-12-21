@@ -2440,6 +2440,8 @@ defineExpose({
 }
 
 .side-editor-active .chat-layout { flex-direction: row; }
+/* Size wide tables against the transcript alone when the editor shares the row. */
+.side-editor-active .panes { container-type: inline-size; }
 .side-editor-active :deep(.toc-compact-trigger) {
   right: calc(var(--side-editor-width) + var(--space-4));
 }

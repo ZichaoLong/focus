@@ -40,6 +40,8 @@ the default is **Fit to available width**, which wraps prose within the
 available conversation pane width. **Natural column widths** sizes columns by
 content and wraps long text within cells. In both modes the visible table area
 on wide screens is at most 1040 CSS pixels. Short tables can be narrower.
+With the [editor on the right](focus-web-composer.md#desktop-split-view), both layouts
+keep tables within the transcript pane as the reader drags the divider.
 If many columns or an indivisible formula exceed the available width, readers
 can scroll horizontally within the table to reach its last column.
 

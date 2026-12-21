@@ -46,7 +46,7 @@
     "src/components/chat/ChatHeader.vue": "86065eab608a0a41130f0c1423ab6f43a393c8169b75ce206a554b9a6cf42760",
     "src/components/chat/ChatPane.vue": "5ca7ce9121027c677550ab4208db8a235a8541a6bf7e634218c2440c61705c0f",
     "src/components/chat/Composer.vue": "c5bfa136792bdd5616581fca6cbea4a15dcfaf070c25ff1d73acd17cbb4c3f95",
-    "src/components/chat/ConversationPane.vue": "8edb29af93a8a9b844ca690f3161ff646de462546fcd83d5ee2ebf56f3dd5140",
+    "src/components/chat/ConversationPane.vue": "62ba4fd9228fdb4b606b68e17850ec14b6205944fee959543154de0efe96d0fc",
     "src/components/chat/ConversationToc.vue": "298db926727d8784d8e7fe83f38f9ab0a60ce99d4ab17c0741147041fa4ca254",
     "src/components/chat/CronNotice.vue": null,
     "src/components/chat/DiffLines.vue": "1e7aa51f6de9181fd23c36d8873e26b266cc3d2591039d742ddcd09929391ba3",

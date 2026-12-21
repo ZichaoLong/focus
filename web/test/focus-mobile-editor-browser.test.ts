@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { chromium, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
+import { chromium, type Browser, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -304,7 +304,7 @@ it('keeps the history button in place while loading and opens an empty history',
   } finally { release(); await page.close(); }
 }, 45_000);
 
-it('defaults to fit, caps desktop tables and scrolls wide content locally across layouts and reading mode', async () => {
+function tableLayoutSample() {
   const wideProse = [
     '| Item | Details | Notes | Status | History | Next step |',
     '| --- | --- | --- | --- | --- | --- |',
@@ -326,7 +326,67 @@ it('defaults to fit, caps desktop tables and scrolls wide content locally across
     '| --- | --- |',
     String.raw`| \(\dfrac{w_1(x_1-\mu)^2+w_2(x_2-\mu)^2+w_3(x_3-\mu)^2+\cdots+w_n(x_n-\mu)^2}{w_1+w_2+w_3+\cdots+w_n}\) | End |`,
   ].join('\n');
-  const { page, errors } = await openPage(1600, false, [wideProse, quotedTable, mixedTable, formulaTable].join('\n\n'));
+  return [wideProse, quotedTable, mixedTable, formulaTable].join('\n\n');
+}
+
+async function expectLocalTableScroll(table: Locator) {
+  const end = await table.evaluate(el => {
+    el.scrollIntoView({ block: 'nearest' });
+    el.scrollLeft = el.scrollWidth;
+    const lastColumn = el.querySelector('th:last-child')!.getBoundingClientRect();
+    const wrapper = el.getBoundingClientRect();
+    return { offset: el.scrollLeft, left: lastColumn.left - wrapper.left, right: lastColumn.right - wrapper.right };
+  });
+  expect(end.offset).toBeGreaterThan(0);
+  expect(end.left).toBeGreaterThanOrEqual(0);
+  expect(end.right).toBeLessThanOrEqual(1);
+}
+
+it('keeps tables inside the transcript when docking, resizing and undocking the editor', async () => {
+  const { page, errors } = await openPage(1600, false, tableLayoutSample());
+  try {
+    const tables = page.locator('.panes .table-node-wrapper');
+    const prose = tables.filter({ hasText: 'Next step' });
+    const toggle = page.locator('.dock-position-btn');
+    const width = () => prose.evaluate(el => el.getBoundingClientRect().width);
+    // A centred wrapper can be clipped on both sides even with zero scroll overflow.
+    const insidePane = () => tables.evaluateAll(elements => elements.length === 4 && elements.every(el => {
+      const pane = el.closest('.panes')!;
+      const left = pane.getBoundingClientRect().left + pane.clientLeft;
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.left >= left - 1 && box.right <= left + pane.clientWidth + 1;
+    }));
+    await expect.poll(width).toBe(1040);
+    await toggle.click();
+    const bar = (await page.locator('.chat-layout > [role=separator]').boundingBox())!;
+    await expect.poll(insidePane).toBe(true);
+    expect(await width()).toBeGreaterThan(760);
+    const x = bar.x + bar.width / 2;
+    await page.mouse.move(x, bar.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(x - 400, bar.y + 100);
+    await page.mouse.up();
+    await expect.poll(width).toBeLessThan(760);
+    expect(await insidePane()).toBe(true);
+    expect(await prose.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+
+    const formula = tables.filter({ hasText: 'Formula' });
+    await formula.locator('.katex').waitFor({ state: 'attached' });
+    await expectLocalTableScroll(page.locator('.panes blockquote .table-node-wrapper'));
+    await expectLocalTableScroll(formula);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Table layout' }).selectOption('natural');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => prose.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(1);
+    expect(await insidePane()).toBe(true);
+    await toggle.click();
+    await expect.poll(width).toBe(1040);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
+it('defaults to fit, caps desktop tables and scrolls wide content locally across layouts and reading mode', async () => {
+  const { page, errors } = await openPage(1600, false, tableLayoutSample());
   try {
     const prose = page.locator('.panes .table-node-wrapper').filter({ hasText: 'Next step' });
     const quoted = page.locator('.panes blockquote .table-node-wrapper');
@@ -387,18 +447,8 @@ it('defaults to fit, caps desktop tables and scrolls wide content locally across
       expect(await mixed.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await formula.evaluate(el => el.scrollIntoView({ block: 'nearest' }));
       await formula.locator('.katex').waitFor({ state: 'attached' });
-      for (const table of [quoted, formula]) {
-        const end = await table.evaluate(el => {
-          el.scrollIntoView({ block: 'nearest' });
-          el.scrollLeft = el.scrollWidth;
-          const lastColumn = el.querySelector('th:last-child')!.getBoundingClientRect();
-          const wrapper = el.getBoundingClientRect();
-          return { offset: el.scrollLeft, left: lastColumn.left - wrapper.left, right: lastColumn.right - wrapper.right };
-        });
-        expect(end.offset).toBeGreaterThan(0);
-        expect(end.left).toBeGreaterThanOrEqual(0);
-        expect(end.right).toBeLessThanOrEqual(1);
-      }
+      await expectLocalTableScroll(quoted);
+      await expectLocalTableScroll(formula);
       expect(await insidePane()).toBe(true);
       expect(await page.locator('.panes').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
