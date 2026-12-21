@@ -13,6 +13,7 @@ export class BatchCall {
 class PendingPreparation {
   id: string = '';
   previous?: string;
+  previousState?: string;
   target?: string;
   until?: number;
   error?: string;
@@ -23,6 +24,15 @@ class UpdateFailure {
   message: string = '';
   op?: string;
   previous?: string;
+  previousState?: string;
+}
+class CheckedBuild {
+  channel: string = '';
+  revision: string = '';
+  version: string = '';
+  build: string = '';
+  op: string = '';
+  state: string = '';
 }
 class SavedOperation {
   install: string = '';
@@ -33,6 +43,7 @@ class SavedOperation {
   sent: boolean = false;
   pending?: PendingPreparation;
   failure?: UpdateFailure;
+  checked?: CheckedBuild;
 }
 class ManagerData {
   channel: string = 'installed';

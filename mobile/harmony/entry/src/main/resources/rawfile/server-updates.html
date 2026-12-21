@@ -3,13 +3,20 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>服务端更新</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f7f4;--card:#fff;--ink:#202520;--muted:#566158;--line:#cdd5cc;--accent:#245d40;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#191c19;--card:#222723;--ink:#edf2ec;--muted:#b5c1b6;--line:#485248;--accent:#a9dbb9;--on:#113320}}
+:root{color-scheme:light dark;--bg:#f6f7f4;--card:#fff;--ink:#202520;--muted:#566158;--line:#cdd5cc;--accent:#245d40;--on:#fff;--work:#1f5a9a;--error:#ac3029;--warn:#885300}
+@media(prefers-color-scheme:dark){:root{--bg:#191c19;--card:#222723;--ink:#edf2ec;--muted:#b5c1b6;--line:#485248;--accent:#a9dbb9;--on:#113320;--work:#98c7ff;--error:#ffaaa0;--warn:#f1c47b}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}main{max-width:650px;margin:auto;padding:16px 18px 48px}
 h1{font-size:26px;margin:12px 0 18px}button,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);padding:9px 13px;border-radius:10px}
 button:disabled,select:disabled{opacity:.52}.primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}nav,header,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 button.link{padding:5px 0;color:var(--accent);background:transparent;border:0}.card{margin:10px 0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow-wrap:anywhere}
-h2{margin:0;font-size:18px;flex:1}.muted,small{font-size:14px;color:var(--muted)}.status{margin-top:8px;font-weight:550}label{display:inline-flex;align-items:center;gap:5px;min-height:44px}input{margin:0;width:21px;height:21px;accent-color:var(--accent)}#apply{width:100%;margin-top:8px}p{margin:8px 0}
+h2{margin:0;font-size:18px;flex:1}.muted,small,.history{font-size:14px;color:var(--muted)}label{display:inline-flex;align-items:center;gap:5px;min-height:44px}input{margin:0;width:21px;height:21px;accent-color:var(--accent)}#apply{width:100%;margin-top:8px}p{margin:8px 0}
+.status{display:flex;align-items:baseline;gap:8px;font-weight:650;margin-bottom:4px}
+.status::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:currentColor;align-self:flex-start;margin-top:8px}
+.current,.succeeded,.ready{color:var(--accent)}.checking,.applying,.cancelling{color:var(--work)}
+.failed,.rejected{color:var(--error)}.unknown,.unconfirmed,.warning{color:var(--warn)}
+.card small{display:block;margin-top:4px}.history{margin-top:8px;border-top:1px solid var(--line)}
+.history summary{padding:9px 0;cursor:pointer}.history code{display:block;font-size:13px;margin:2px 0 8px;user-select:text}
+.history[open]{padding-bottom:6px}.card .actions{gap:16px}.card button.link{min-height:40px}
 </style></head><body><main>
 <nav><button id="back" class="link">‹ 管理实例</button></nav><h1>服务端更新</h1>
 <div class="actions"><select id="channel" aria-label="更新渠道"><option value="installed">沿用各自渠道</option><option value="main">使用 main</option><option value="stable">使用 stable</option></select>

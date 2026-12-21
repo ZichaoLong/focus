@@ -14,6 +14,7 @@
   }
   $('channel').value = ['main', 'stable'].includes(config.channel) ? config.channel : 'installed';
   const activeStates = ['checking', 'cancelling', 'applying'];
+  const expanded = new Set();
   const labels = {idle:'待检查', checking:'正在准备', ready:'已就绪', applying:'正在更新', succeeded:'更新成功',
     failed:'更新失败', unknown:'结果待核实', cancelling:'正在取消', cancelled:'已取消'};
   let generation = 0, foreground = true, busy = false, request = null, timer = 0, backoff = 0;
@@ -65,10 +66,31 @@
     return group.find(row => row.fresh && row.op.operation_id && record(row)?.op === row.op.operation_id)
       || group.find(row => row.fresh) || group[0];
   }
-  function selectedTarget(row) {
+  function selectedTarget({installed}) {
     const channel = $('channel').value;
-    if (channel !== 'installed' || !row.installed) return channel;
-    return row.installed.channel === 'stable' ? 'stable' : 'main';
+    if (channel !== 'installed' || !installed) return channel;
+    return installedChannel(installed);
+  }
+  function installedChannel(installed) {
+    return installed.channel === 'local' ? 'main' : installed.channel;
+  }
+  function unchangedOperation(failure,op) {
+    return failure && failure.previous === op.operation_id && (!failure.previousState || failure.previousState === op.state);
+  }
+  // A status read never checks the upstream branch. Only an explicit check
+  // can establish this observation, scoped by record(row) to one installation.
+  function checkedBuild(data, receipt) {
+    const installed = data.installed, op = data.operation;
+    if (!installed || receipt.pending || activeStates.includes(op.state) || op.state === 'unknown'
+        || installedChannel(installed) !== selectedTarget(data)) return;
+    if (data.outcome === 'current') {
+      return {channel:installed.channel, revision:installed.source_revision, version:installed.version,
+        build:installed.build_id, op:op.operation_id, state:op.state};
+    }
+    const last = receipt.checked;
+    if (!data.outcome && last && last.channel === installed.channel && last.revision === installed.source_revision
+        && last.version === installed.version && last.build === installed.build_id
+        && last.op === op.operation_id && last.state === op.state) return last;
   }
   function eligible(row) {
     const receipt = record(row);
@@ -95,32 +117,47 @@
     button.disabled = busy; button.onclick = onClick;
     return button;
   }
-  function operationId(card, label, id) {
-    const details = node('details');
-    details.append(node('summary',label,'muted'),node('code',id)); card.append(details);
-  }
   function renderRecord(card, group, row) {
     const receipt = row.install ? record(row) : saved[row.site.id];
     const last = receipt?.failure, pending = receipt?.pending;
     const op = row.fresh ? row.op : undefined;
-    if (last && (row.current || op?.state !== 'failed' || last.op !== op.operation_id)) {
-      card.append(node('div',[row.fresh ? '上次失败' : '上次记录',last.target].filter(Boolean).join(' · '),'muted'));
-      if (last.message !== row.note && last.message !== row.detail) card.append(node('small',last.message));
-      if (last.op && last.op !== op?.operation_id) operationId(card,'上次失败的操作 ID',last.op);
+    const details = node('details','','history');
+    const operationId = (label,id) => details.append(node('div',label),node('code',id));
+    if (op?.operation_id) {
+      if (row.current || row.status === 'rejected' || row.status === 'unconfirmed') {
+        const target = targetLabel(op.target,op.resolved_commit || op.requested_commit);
+        details.append(node('div','上次操作 · ' + labels[op.state] + ' · ' + target));
+        if (op.error || op.state === 'failed') details.append(node('div',op.error || op.message));
+      }
+      operationId('操作 ID',op.operation_id);
     }
-    if (pending && (!busy || pending.error)) {
-      card.append(node('div',pending.rejected ? '准备请求被拒绝，正在核对记录' : '上次准备结果待核实','muted'));
-      if (pending.error && pending.error !== row.note) card.append(node('small',pending.error));
+    if (last && (!last.op || last.op !== op?.operation_id) && row.status !== 'rejected') {
+      details.append(node('div',[row.fresh ? '上次失败' : '上次记录',last.target].filter(Boolean).join(' · ')));
+      if (last.message !== row.note) details.append(node('div',last.message));
+      if (last.op) operationId('上次失败的操作 ID',last.op);
     }
-    if (op?.operation_id) operationId(card,'操作 ID',op.operation_id);
     const previous = receipt?.op || pending?.previous || last?.previous;
     if (previous && previous !== op?.operation_id && previous !== last?.op)
-      operationId(card,receipt?.sent ? '上次已确认的操作 ID' : '上次操作 ID',previous);
+      operationId(receipt?.sent ? '上次已确认的操作 ID' : '上次操作 ID',previous);
+    if (details.childElementCount) {
+      const key = row.install || row.site.id;
+      details.prepend(node('summary','操作记录'));
+      details.open = expanded.has(key);
+      details.ontoggle = () => {
+        if (!details.isConnected) return;
+        if (details.open) expanded.add(key); else expanded.delete(key);
+      };
+      card.append(details);
+    }
+    if (pending && row.status !== 'unconfirmed' && (!busy || pending.error)) {
+      card.append(node('div',pending.rejected ? '准备请求被拒绝，正在核对记录' : '上次准备结果待核实','warning'));
+      if (pending.error && pending.error !== row.note) card.append(node('small',pending.error));
+    }
 
     const actions = node('div','','actions');
     const active = activeStates.includes(op?.state);
     if (!row.blocked && !row.current && !active && op?.state !== 'unknown') {
-      const retry = op?.state === 'failed' || pending || (last && (!op || op.state === 'idle' || last.previous === op.operation_id))
+      const retry = op?.state === 'failed' || pending || (last && (!op || op.state === 'idle' || unchangedOperation(last,op)))
         || (!row.fresh && row.open) || (op?.state === 'ready' && receipt?.sent && receipt.op === op.operation_id);
       if (retry || (op?.state === 'ready' && !eligible(row))) {
         const expected = row.install || receipt?.install;
@@ -150,13 +187,12 @@
         }));
         if (applySelected) ready++;
       }
-      card.append(header);
+      card.append(header,node('div',row.note,'status ' + (row.status || '')));
       const installed = row.installed;
-      if (installed) card.append(node('div','已装 ' + (installed.channel === 'local' ? 'main' : installed.channel) +
+      if (installed) card.append(node('div','已装 ' + installedChannel(installed) +
         ' · ' + installed.version + ' · ' + installed.source_revision.slice(0,10), 'muted'));
       if (row.fresh && installed === null) card.append(node('div','已装构建未知','muted'));
       if (row.to) card.append(node('div','目标 ' + row.to,'muted'));
-      card.append(node('div',row.note,'status'));
       if (row.detail) card.append(node('small',row.detail));
       renderRecord(card,group,row);
       list.append(card);
@@ -182,35 +218,53 @@
       if (pending && data.request_id === pending.id && op.operation_id) {
         receipt = {...receipt, op:op.operation_id, sent:false, version:undefined, pending:undefined};
       } else if (pending?.rejected) {
-        const previous = activeStates.includes(op.state) ? undefined : op.operation_id;
         receipt = {...receipt, pending:undefined,
-          failure:{previous,target:pending.target,message:pending.error}};
+          failure:{previous:pending.previous,previousState:pending.previousState,target:pending.target,message:pending.error}};
+      }
+      const checked = checkedBuild(data,receipt);
+      if (checked !== receipt.checked) receipt = {...receipt, checked};
+      // An earlier success can still be the last operation after discovery fails.
+      if (receipt.failure && ((op.state === 'succeeded' && !unchangedOperation(receipt.failure,op))
+          || (data.outcome === 'prepared' && receipt.failure.previous === op.operation_id))) {
+        if (receipt.op && receipt.op === receipt.failure.op && receipt.op !== op.operation_id)
+          receipt = {...receipt, op:'', sent:false, version:undefined};
+        receipt = {...receipt, failure:undefined};
       }
       // A status read can still report the old failed worker after a newer discovery was refused.
-      if (op.state === 'failed' && receipt.failure?.op !== op.operation_id && receipt.failure?.previous !== op.operation_id) {
+      if (op.state === 'failed' && receipt.failure?.op !== op.operation_id && !unchangedOperation(receipt.failure,op)) {
         receipt = {...receipt, failure:{op:op.operation_id, target:targetLabel(op.target,op.resolved_commit || op.requested_commit),
           message:op.error || op.message || labels.failed}};
       }
       // A record without a local operation ID only asks to observe this installation on return.
-      return op.operation_id || receipt.pending || receipt.failure || receipt.op ? receipt : undefined;
+      return op.operation_id || receipt.pending || receipt.failure || receipt.op || receipt.checked ? receipt : undefined;
     });
     for (const row of group) {
       const receipt = record(row), own = op.operation_id && receipt?.op === op.operation_id;
-      row.fresh = true; row.blocked = false; row.current = data.outcome === 'current';
+      row.fresh = true; row.blocked = false; row.current = !!receipt?.checked;
       row.to = targetLabel(op.target,op.resolved_commit || op.requested_commit,own ? receipt.version : '');
       row.note = labels[op.state];
+      row.status = op.state;
       row.detail = op.error || (activeStates.includes(op.state) || op.state === 'failed' || op.state === 'unknown' ? op.message : '');
       row.open = op.state === 'failed' || op.state === 'unknown';
       if (op.progress?.total) row.detail += ' · ' + Math.floor(100 * op.progress.current / op.progress.total) + '%';
       if (row.current) {
-        row.note = '已是最新'; row.to = targetLabel(data.target,data.revision,data.version); row.detail = '';
+        row.note = data.outcome === 'current' ? '已是最新' : '上次检查时已是最新';
+        row.status = 'current'; row.to = ''; row.detail = ''; row.open = false;
+      } else if (receipt?.pending && !activeStates.includes(op.state) && op.state !== 'unknown') {
+        row.note = '上次准备结果待核实'; row.status = 'unconfirmed';
+        row.to = receipt.pending.target; row.detail = receipt.pending.error;
+      } else if (receipt?.failure && !activeStates.includes(op.state) && op.state !== 'unknown'
+          && (unchangedOperation(receipt.failure,op) || (op.state === 'idle' && !receipt.failure.op))) {
+        row.note = '检查失败'; row.status = 'rejected'; row.to = receipt.failure.target; row.detail = receipt.failure.message;
+      } else if (op.state === 'succeeded' && row.installed && op.target === installedChannel(row.installed)
+          && op.resolved_commit === row.installed.source_revision) {
+        row.to = '';
       } else if (op.state === 'ready' && !own) row.note = '已有准备，检查后可确认';
-      else if (op.state === 'ready' && receipt.sent) { row.note = '服务端仍为已就绪，请重新检查后确认'; row.open = true; }
-      else if (op.state === 'idle' && (receipt?.failure || receipt?.pending)) row.note = '服务端尚无更新操作';
+      else if (op.state === 'ready' && receipt.sent) { row.note = '服务端仍为已就绪，请重新检查后确认'; row.status = 'unknown'; row.open = true; }
     }
   }
   function failure(row, e) {
-    row.to = ''; row.current = false;
+    row.to = ''; row.current = false; row.status = 'failed';
     row.fresh = false; row.open = true; row.blocked = e.needsEntry === true; row.note = String(e.message || e).slice(0,300);
     row.detail = saved[row.site.id]?.sent ? (row.blocked ? '请在实例设置中核对上次操作 ID' : '等待服务恢复后核对操作记录') : '';
   }
@@ -234,7 +288,8 @@
     backoff = 0;
     for (const row of scope) {
       if (!live(n)) return;
-      row.install = ''; row.to = ''; row.detail = ''; row.fresh = false; row.note = '正在读取安装记录'; render();
+      row.install = ''; row.to = ''; row.detail = ''; row.fresh = false; row.current = false;
+      row.note = '正在读取安装记录'; row.status = 'checking'; render();
       await read(row,n,true);
     }
     // Limit builds launched by this click. The server workers outlive their HTTP requests.
@@ -258,15 +313,20 @@
         preparing = preparing.filter(r => r.fresh && r.op.state === 'checking');
       }
       const proposed = token(), previous = row.op.operation_id, install = row.install;
-      const pending = {id:proposed, previous, target:selectedTarget(row), until:Date.now()+120000};
+      const pending = {id:proposed, previous, previousState:row.op.state, target:selectedTarget(row), until:Date.now()+120000};
       try {
-        remember(group, receipt => ({...receipt, op:receipt.sent ? receipt.op : '', pending}));
-        row.note = '正在查询目标版本'; render();
+        expanded.delete(install);
+        remember(group, receipt => ({...receipt, op:receipt.sent ? receipt.op : '', checked:undefined, pending}));
+        row.current = false; row.to = ''; row.detail = '';
+        row.note = '正在查询目标版本'; row.status = 'checking'; render();
         const data = await rpc(row,'prepare',{installation_id:install, target:$('channel').value,
           previous_operation_id:previous, request_id:proposed});
         if (!live(n)) return;
         if (data.installation_id !== install) throw Error('安装已更换，请重新检查');
         if (data.outcome === 'current') {
+          if (!data.installed || installedChannel(data.installed) !== data.target
+              || data.target !== selectedTarget(data) || data.installed.source_revision !== data.revision)
+            throw Error('已装版本与检查目标不一致');
           remember(group, receipt => ({...receipt, pending:undefined}));
         } else {
           const op = data.operation;
@@ -293,7 +353,7 @@
       if (!live(n)) return;
       try {
         // Persist the exact user confirmation before dispatch. Resume only observes.
-        remember(group, receipt => ({...receipt, op, sent:true})); row.note = '正在提交更新'; render();
+        remember(group, receipt => ({...receipt, op, sent:true})); row.note = '正在提交更新'; row.status = 'applying'; render();
         const data = await rpc(row,'apply',{installation_id:install,operation_id:op});
         if (!live(n)) return;
         if (data.installation_id !== install || data.operation.operation_id !== op) throw Error('操作记录已更换');
@@ -346,7 +406,7 @@
     }
   };
   $('channel').onchange = () => {
-    for (const row of rows) { row.fresh = false; row.current = false; row.to = ''; row.detail = ''; row.note = '请检查所选渠道'; }
+    for (const row of rows) { row.fresh = false; row.current = false; row.to = ''; row.detail = ''; row.note = '请检查所选渠道'; row.status = ''; }
     persist(); clearTimeout(timer); render();
   };
   $('back').onclick = () => host('back');

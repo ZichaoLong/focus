@@ -8,7 +8,7 @@ const entries = ['A', 'Alias', 'C', 'Current', 'Offline'].map((name,i) => ({ nam
 type BatchCall = { site: string; action: string; body: Record<string, string> };
 const ids = 'aacde';
 const snapshot = (id:string) => ({
-  installation_id: id.repeat(32), request_id: '', installed: {channel:'local',version:'1',source_revision:'1'.repeat(40)},
+  installation_id: id.repeat(32), request_id: '', installed: {channel:'local',version:'1',build_id:'build-1',source_revision:'1'.repeat(40)},
   operation: {state:'idle',phase:'idle',operation_id:'',target:'',resolved_commit:'',requested_commit:'',message:'',error:''},
 });
 let browser: Browser;
@@ -147,6 +147,143 @@ function setOperation(value: ReturnType<typeof snapshot>, state: string, id: str
     resolved_commit:state === 'ready' ? revision : '', message:'', error});
 }
 const prepared = (value: ReturnType<typeof snapshot>) => ({data:{...value, outcome:'prepared',target:'main',revision,version:''}});
+const current = (value: ReturnType<typeof snapshot>) => ({data:{...value, outcome:'current',target:'main',
+  revision:value.installed.source_revision,version:''}});
+
+it('keeps an old failed worker inside one disclosure after a current check, status reads and cold starts', async () => {
+  const page = await browser.newPage({viewport:{width:360,height:720}});
+  const value = snapshot('a'), old = 'a'.repeat(32), error = 'dependency download: timed out';
+  setOperation(value,'failed',old,error);
+  const calls: string[] = [];
+  const row = card(page,'A、Alias');
+  const status = (text:string) => expect.poll(() => row.locator('.status').textContent()).toBe(text);
+  const read = () => row.getByRole('button',{name:'查看状态'}).click();
+  try {
+    await openManager(page, ({action}) => {
+      calls.push(action);
+      return action === 'prepare' ? current(value) : {data:value};
+    },entries.slice(0,2));
+    await page.locator('#check').click();
+    await status('已是最新');
+    expect(await row.innerText()).not.toMatch(/目标 |失败|timed out|操作 ID|重新检查|打开实例/);
+    expect(await row.locator('details').count()).toBe(1);
+    await row.getByText('操作记录',{exact:true}).click();
+    expect(await row.innerText()).toContain(error);
+    expect(await row.locator('details code').allTextContents()).toEqual([old]);
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await read();
+    await status('上次检查时已是最新');
+    expect(await row.locator('details[open]').count()).toBe(1);
+    await page.reload();
+    await status('上次检查时已是最新');
+    expect(await row.innerText()).not.toContain(error);
+    await page.evaluate(() => { (window as any).focusBatchActive(false); (window as any).focusBatchActive(true); });
+    await expect.poll(() => calls.filter(a => a === 'status').length).toBe(6);
+    await status('上次检查时已是最新');
+    setOperation(value,'failed','b'.repeat(32),'new failure');
+    await read();
+    await status('更新失败');
+    expect(await row.innerText()).toContain('new failure');
+    expect(await row.getByRole('button',{name:'重新检查'}).isVisible()).toBe(true);
+    expect(calls.filter(action => action !== 'status')).toEqual(['prepare']);
+  } finally { await page.close(); }
+},15000);
+
+it('clears a saved failed operation when a later update succeeds but keeps a newer lookup failure', async () => {
+  const page = await browser.newPage();
+  const value = snapshot('a'), prior = 'b'.repeat(32);
+  setOperation(value,'succeeded','c'.repeat(32));
+  value.operation.resolved_commit = value.installed.source_revision;
+  const row = card(page,'A');
+  try {
+    await openManager(page, ({action}) => action === 'prepare'
+      ? {error:'查询 main 失败',rejected:true} : {data:value}, entries.slice(0,1));
+    await page.evaluate(({install,prior}) => localStorage.setItem('batch', JSON.stringify({records:{
+      'site-0':{install,op:prior,sent:false,failure:{op:prior,target:'main',message:'old failure'}},
+    }})),{install:value.installation_id,prior});
+    await page.reload();
+    await row.getByText('更新成功',{exact:true}).waitFor();
+    expect(await row.innerText()).not.toMatch(/操作 ID|目标 |old failure/);
+    expect(await row.locator('code').allTextContents()).toEqual([value.operation.operation_id]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('batch')!).records['site-0'].failure)).toBeUndefined();
+    await page.locator('#check').click();
+    await row.getByText('检查失败',{exact:true}).waitFor();
+    expect(await row.innerText()).toContain('查询 main 失败');
+    await page.reload();
+    await row.getByText('检查失败',{exact:true}).waitFor();
+    expect(await row.innerText()).not.toContain('更新成功');
+    expect(await row.getByRole('button',{name:'重新检查'}).isVisible()).toBe(true);
+  } finally { await page.close(); }
+});
+
+it.each(['installation','channel','build','version','revision','selected channel','unknown','checking','ready'])(
+  'invalidates the saved check when %s changes and never authorizes a retained operation', async change => {
+    const page = await browser.newPage();
+    const value = snapshot('a');
+    setOperation(value,'failed','e'.repeat(32),'previous failure');
+    const row = card(page,'A');
+    const writes: string[] = [];
+    try {
+      await openManager(page, ({action}) => {
+        if (action === 'status') return {data:value};
+        writes.push(action); return current(value);
+      },entries.slice(0,1));
+      await page.locator('#check').click();
+      await row.getByText('已是最新',{exact:true}).waitFor();
+      if (change === 'installation') value.installation_id = 'c'.repeat(32);
+      if (change === 'channel') value.installed.channel = 'stable';
+      if (change === 'build') value.installed.build_id = 'build-2';
+      if (change === 'version') value.installed.version = '2';
+      if (change === 'revision') value.installed.source_revision = '1'.repeat(39)+'2';
+      if (change === 'selected channel') await page.locator('#channel').selectOption('stable');
+      if (['unknown','checking','ready'].includes(change)) setOperation(value,change,value.operation.operation_id);
+      await page.reload();
+      const expected: Record<string,string> = {unknown:'结果待核实',checking:'正在准备',ready:'已有准备，检查后可确认'};
+      await row.getByText(expected[change] || '更新失败',{exact:true}).waitFor();
+      expect(await row.innerText()).not.toContain('已是最新');
+      expect(await page.locator('#apply').isDisabled()).toBe(true);
+      expect(writes).toEqual(['prepare']);
+    } finally { await page.close(); }
+  },10000);
+
+it('gives a later successful apply priority over a refusal while the same operation was ready', async () => {
+  const page = await browser.newPage();
+  const value = snapshot('a'), row = card(page,'A');
+  setOperation(value,'ready','a'.repeat(32));
+  try {
+    await openManager(page, ({action}) => action === 'prepare'
+      ? {error:'查询失败',rejected:true} : {data:value}, entries.slice(0,1));
+    await page.locator('#check').click();
+    await row.getByText('检查失败',{exact:true}).waitFor();
+    expect(await page.locator('#apply').isDisabled()).toBe(true);
+    value.operation.state = value.operation.phase = 'succeeded';
+    value.installed.source_revision = revision;
+    await row.getByRole('button',{name:'查看状态'}).click();
+    await row.getByText('更新成功',{exact:true}).waitFor();
+    expect(await row.textContent()).not.toContain('查询失败');
+  } finally { await page.close(); }
+});
+
+it('remembers an up-to-date installation without a worker and prioritizes later unanswered requests', async () => {
+  const page = await browser.newPage();
+  const value = snapshot('a'), row = card(page,'A');
+  let attempts = 0;
+  try {
+    await openManager(page, ({action}) => action === 'status' ? {data:value} :
+      ++attempts === 1 ? current(value) : {error:'回执丢失'}, entries.slice(0,1));
+    await page.locator('#check').click();
+    await row.getByText('已是最新',{exact:true}).waitFor();
+    await page.reload();
+    await row.getByText('上次检查时已是最新',{exact:true}).waitFor();
+    expect(await row.locator('details').count()).toBe(0);
+    await page.locator('#check').click();
+    await row.getByText('上次准备结果待核实',{exact:true}).waitFor();
+    await page.reload();
+    await row.getByText('上次准备结果待核实',{exact:true}).waitFor();
+    expect(await row.innerText()).not.toContain('已是最新');
+    expect(attempts).toBe(2);
+  } finally { await page.close(); }
+});
 
 it('shows per-wheel bytes, transfer rate and percentage from an existing server check', async () => {
   const page = await browser.newPage({viewport:{width:390,height:844}});
@@ -198,6 +335,9 @@ it('retains a failed clone offline and retries just that installation and its al
     await page.reload();
     const first = card(page,'A');
     await expect.poll(() => first.getByText('入口暂不可达',{exact:true}).count()).toBe(1);
+    expect(await first.innerText()).not.toContain(error);
+    await first.getByText('操作记录',{exact:true}).click();
+    expect(await first.innerText()).toContain(error);
     expect(await first.textContent()).toContain('上次记录');
     expect(await first.textContent()).toContain(error);
     expect(await first.textContent()).toContain('a'.repeat(32));
