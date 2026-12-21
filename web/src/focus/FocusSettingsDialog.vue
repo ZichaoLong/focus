@@ -576,7 +576,11 @@ function setComposerSendShortcut(value: string): void {
               <div v-if="updateStatus.resolved_commit"><dt>{{ t('focus.updateResolvedCommit') }}</dt><dd><code>{{ updateStatus.resolved_commit }}</code></dd></div>
               <div v-if="updateStatus.installation_started"><dt>{{ t('focus.updateInstallationStarted') }}</dt><dd>{{ t('focus.updateInstallationStartedValue') }}</dd></div>
             </dl>
-            <Banner v-if="updateStatus?.message && !updateStatus.check_result" variant="info">{{ updateStatus.message }}</Banner>
+            <Banner
+              v-if="updateStatus?.message && !updateStatus.check_result
+                && !(updateOperationActive && updateStatus.phase === 'dependency_download' && updateStatus.progress)"
+              variant="info"
+            >{{ updateStatus.message }}</Banner>
             <Banner v-if="updateStatus?.error && !updateStatus.check_result" variant="danger">{{ updateStatus.error }}</Banner>
             <div v-if="updateStatus?.state === 'ready'" class="settings-description">
               {{ t('focus.updateReadyConfirmation', { operation: updateStatus.operation_id }) }}

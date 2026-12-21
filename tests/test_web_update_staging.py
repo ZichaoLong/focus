@@ -1,6 +1,8 @@
 """Cross-client admission, offline payload reuse and startup cleanup."""
 
+import os
 import pathlib
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -9,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from bot.installed_build_identity import InstalledBuildIdentity, write_installed_build_identity
-from bot.installation import update, update_staging
+from bot.installation import update, update_staging, wheel_download
 from bot.installation.install_bundle import sha256_file
 from bot.installation.offline import seal_wheelhouse, verify_wheelhouse
 from bot.installation.python_runtime import venv_python
@@ -233,3 +235,37 @@ def test_progress_does_not_walk_staging(machine, monkeypatch):
     assert subject.snapshot()["staging_bytes"] is None
     subject.installation_status()
     usage.assert_not_called()
+
+
+def test_retry_retention_usage_and_expiry_only_after_worker_exit(machine, tmp_path):
+    subject, _, _ = machine
+    op = subject.start_check("main", "")["operation_id"]
+    retry = wheel_download.retry_directory(tmp_path)
+    retry.mkdir(parents=True)
+    part = retry / ("d" * 64 + ".part")
+    part.write_bytes(b"partial")
+    expired = time.time() - wheel_download.RETRY_TTL - 10
+    os.utime(part, (expired, expired))
+    for state in ("checking", "unknown", "cancelling"):
+        subject.journal.settle(op, subject.journal.read()["state"], state=state)
+        subject.reclaim_staging()
+        assert part.exists()
+    part.touch()
+    subject.journal.settle(op, "cancelling", state="failed", phase="failed")
+    subject.reclaim_staging()
+    assert subject.snapshot()["staging_bytes"] > 0
+    os.utime(part, (expired, expired))
+    assert subject.snapshot()["staging_bytes"] == 0
+    assert not part.exists()
+
+
+def test_mobile_operation_includes_byte_sizes_without_changing_the_web_journal(machine):
+    subject, _, _ = machine
+    op = subject.start_check("main", "")["operation_id"]
+    message = "nodejs-wheel-binaries · 35.7 KiB/s"
+    progress = {"unit": "bytes", "current": 43407360, "total": 60588256}
+    subject.journal.progress(op, "checking", phase="dependency_download", message=message, progress=progress)
+    mobile = subject.installation_status()["operation"]
+    assert mobile["progress"] == progress
+    assert mobile["message"] == message + " · 41.4 MiB / 57.8 MiB"
+    assert subject.snapshot()["message"] == message

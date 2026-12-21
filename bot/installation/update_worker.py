@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import logging
 import os
@@ -13,8 +14,8 @@ import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from bot.installation import installer
-from bot.installation.install_bundle import validate_install_bundle
+from bot.installation import installer, wheel_download
+from bot.installation.install_bundle import ValidatedInstallBundle, validate_install_bundle
 from bot.installation.node_toolchain import resolve_node_toolchain
 from bot.installation.offline import install_offline, seal_wheelhouse, verify_wheelhouse
 from bot.installation.python_runtime import (
@@ -32,6 +33,24 @@ from bot.platform_paths import default_data_root
 
 
 ProgressReporter = Callable[[str, str, int | None, int | None], None]
+DEPENDENCY_IDLE_TIMEOUT = 300
+
+
+@contextlib.contextmanager
+def _worker_environment(root: pathlib.Path):
+    """Only used inside the single-operation transient worker, never the service."""
+    tmp = str(root / "pip-tmp")
+    changes = {"TMPDIR": tmp, "TEMP": tmp, "TMP": tmp, "PIP_NO_CACHE_DIR": "1"}
+    original = {key: os.environ.get(key) for key in changes}
+    os.environ.update(changes)
+    try:
+        yield
+    finally:
+        for key, value in original.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def _args(argv: list[str] | None) -> argparse.Namespace:
@@ -158,6 +177,26 @@ def _progress_reporter(journal: UpdateJournal, operation_id: str, expected: str)
     return report
 
 
+def _download_dependencies(python: pathlib.Path, root: pathlib.Path, validated: ValidatedInstallBundle,
+                           report: ProgressReporter) -> pathlib.Path:
+    wheelhouse = root / "wheelhouse"
+    wheelhouse.mkdir()
+    report("dependency_download", "Downloading the locked Python dependencies", None, None)
+    probe = wheel_download.DownloadProgress(root / "pip-tmp" / "transfer.json", report)
+    try:
+        run([str(python), "-I", "-B", wheel_download.__file__,
+             "--disable-pip-version-check", "--no-cache-dir", "--only-binary=:all:", "--dest", str(wheelhouse),
+             "--constraint", str(validated.dependency_lock_path), str(validated.wheel_path)],
+            cwd=root, label="dependency download", timeout=DEPENDENCY_IDLE_TIMEOUT, advanced=probe)
+    except UpdateError as exc:
+        if probe.failure:
+            raise UpdateError(f"dependency download: {probe.failure} ({probe.detail})") from exc
+        if probe.detail:
+            raise UpdateError(f"{exc} ({probe.detail})") from exc
+        raise
+    return wheelhouse
+
+
 def _check(journal: UpdateJournal, operation: dict) -> None:
     root = journal.directory(operation["operation_id"])
     root.mkdir(parents=True, exist_ok=False)
@@ -167,6 +206,7 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
     source = operation["operation_source"]
     report = _progress_reporter(journal, operation["operation_id"], "checking")
     try:
+        (root / "pip-tmp").mkdir(mode=0o700)
         report("disk_preflight", "Checking update filesystem capacity")
         disk = _disk((journal.root, default_data_root()))
         output.mkdir()
@@ -214,11 +254,7 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
         preflight_venv = root / "preflight-venv"
         create_venv(runtime_python, preflight_venv)
         python = _venv_python(preflight_venv)
-        wheelhouse = root / "wheelhouse"
-        wheelhouse.mkdir()
-        report("dependency_download", "Downloading the locked Python dependencies")
-        run([str(python), "-I", "-m", "pip", "download", "--disable-pip-version-check", "--only-binary=:all:", "--dest", str(wheelhouse),
-             "--constraint", str(validated.dependency_lock_path), str(validated.wheel_path)], cwd=root, label="dependency download")
+        wheelhouse = _download_dependencies(python, root, validated, report)
         report("wheelhouse_verify", "Verifying the offline dependency wheelhouse")
         seal_wheelhouse(wheelhouse)
         offline_req, expanded, wheel_inodes = verify_wheelhouse(wheelhouse)
@@ -229,10 +265,14 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
         run([str(python), "-I", "-c",
              "import bot.focus_runtime.runtime; import bot.web_runtime.gateway"], cwd=root, label="Focus runtime import check")
         run([str(python), "-I", "-m", "bot.focusctl", "--help"], cwd=root, label="Focus CLI startup check")
-        discard_build_files(root, "validated")
+        discard_build_files(root, "validated", "pip-tmp")
         report("final_disk_check", "Rechecking staged disk and inode capacity")
         _disk((journal.root, default_data_root()), staged=bundle.stat().st_size + expanded)
         digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+        try:
+            wheel_download.prune(wheel_download.retry_directory(journal.root), clear=True)
+        except OSError:
+            logging.getLogger(__name__).warning("Could not clear update retry files", exc_info=True)
         journal.settle(operation["operation_id"], "checking", state="ready", resolved_commit=revision,
                        message=("Stable bundle, dependency, disk and offline-install preflight passed"
                                 if target == "stable" else
@@ -265,6 +305,7 @@ def _apply(journal: UpdateJournal, operation: dict) -> None:
     started = False
     report = _progress_reporter(journal, operation["operation_id"], "applying")
     try:
+        (journal.directory(operation["operation_id"]) / "pip-tmp").mkdir(mode=0o700)
         report("apply_validate", "Validating the prepared offline update")
         bundle = pathlib.Path(operation["bundle_path"])
         wheelhouse = pathlib.Path(operation["wheelhouse_path"])
@@ -326,10 +367,11 @@ def main(argv: list[str] | None = None) -> int:
             pass
         else:
             return 2
-    if args.mode == "check":
-        _check(journal, operation)
-    else:
-        _apply(journal, operation)
+    with _worker_environment(journal.directory(args.operation_id)):
+        if args.mode == "check":
+            _check(journal, operation)
+        else:
+            _apply(journal, operation)
     return 0
 
 

@@ -3888,6 +3888,10 @@
         },
         {
           "path": "bot/installation/update.py",
+          "symbol": "FocusUpdateController._installation_status_locked"
+        },
+        {
+          "path": "bot/installation/update.py",
           "symbol": "FocusUpdateController._prepare"
         },
         {
@@ -3947,6 +3951,7 @@
           "targets": [
             "tests/test_web_update_controller.py",
             "tests/test_web_update_worker.py",
+            "tests/test_web_update_download.py",
             "tests/test_focus_web_wire_catalog.py",
             "tests/test_web_update_staging.py"
           ]
@@ -4008,6 +4013,26 @@
           "symbol": "_check"
         },
         {
+          "path": "bot/installation/update_process.py",
+          "symbol": "run"
+        },
+        {
+          "path": "bot/installation/update_worker.py",
+          "symbol": "_download_dependencies"
+        },
+        {
+          "path": "bot/installation/wheel_download.py",
+          "symbol": "WheelTransfer.download"
+        },
+        {
+          "path": "bot/installation/wheel_download.py",
+          "symbol": "DownloadProgress"
+        },
+        {
+          "path": "bot/installation/wheel_download.py",
+          "symbol": "prune"
+        },
+        {
           "path": "bot/installation/update_worker.py",
           "symbol": "_apply"
         },
@@ -4037,6 +4062,7 @@
             "tests/test_web_update_controller.py",
             "tests/test_web_update_staging.py",
             "tests/test_web_update_worker.py",
+            "tests/test_web_update_download.py",
             "tests/test_web_update_cancel.py",
             "tests/web_runtime/test_update_batch_gateway.py",
             "tests/test_web_gateway_request_decoder.py"

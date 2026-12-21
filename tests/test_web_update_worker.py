@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -70,6 +71,10 @@ class WebUpdateWorkerTests(unittest.TestCase):
                 archive.writestr("bot/__init__.py", "")
             self.assertEqual(pathlib.Path(command[0]), venv_python(self.journal.directory("a" * 32) / "preflight-venv"))
             self.assertIn("--only-binary=:all:", command)
+            self.assertIn("--no-cache-dir", command)
+            self.assertIn(worker.wheel_download.__file__, command)
+            self.assertEqual(kwargs["timeout"], 300)
+            self.assertIsInstance(kwargs["advanced"], worker.wheel_download.DownloadProgress)
         else:
             self.events.append(label)
         return ""
@@ -89,13 +94,45 @@ class WebUpdateWorkerTests(unittest.TestCase):
                 worker._apply(self.journal, operation)
 
     def test_check_installs_and_starts_candidate_before_declaring_ready(self) -> None:
+        retry = worker.wheel_download.retry_directory(self.journal.root)
+        retry.mkdir(parents=True)
+        (retry / ("a" * 64 + ".part")).write_bytes(b"partial")
         worker._check(self.journal, self.operation)
         value = self.journal.read()
         self.assertEqual(value["state"], "ready", value["error"])
+        self.assertFalse(retry.exists())
         self.assertEqual(self.events, ["offline-install", "pip-check", "Focus runtime import check", "Focus CLI startup check"])
         self.assertEqual(value["preflight"]["python_runtime"]["version"], self.policy.python_version)
         self.factory.assert_not_called()
         self.body.assert_not_called()
+
+    def test_interrupted_download_cleans_temporary_files_and_keeps_only_bounded_retry_data(self) -> None:
+        root = self.journal.directory("a" * 32)
+        tmp = root / "pip-tmp"
+        retry = worker.wheel_download.retry_directory(self.journal.root)
+        part = retry / ("d" * 64 + ".part")
+        previous = os.environ.get("TMPDIR")
+
+        def interrupt(command, **kwargs):
+            self.assertEqual(kwargs["label"], "dependency download")
+            for key in ("TMPDIR", "TMP", "TEMP"):
+                self.assertEqual(os.environ[key], str(tmp))
+            (tmp / "pip-unpack-random").mkdir()
+            retry.mkdir()
+            part.write_bytes(b"partial")
+            worker.wheel_download.publish_to(tmp / "transfer.json")("large-lib", 7, 100, 7)
+            self.assertTrue(kwargs["advanced"]())
+            raise UpdateError("dependency download: no new download bytes for 300s")
+
+        with patch.object(worker, "run", side_effect=interrupt):
+            worker.main(["--operation-file", str(self.journal.path), "--operation-id", root.name, "--mode", "check"])
+        value = self.journal.read()
+        self.assertEqual(value["state"], "failed")
+        self.assertIn("large-lib · 7 B / 100 B", value["error"])
+        self.assertEqual(part.read_bytes(), b"partial")
+        self.assertFalse(root.exists())
+        self.assertEqual(os.environ.get("TMPDIR"), previous)
+        self.factory.assert_not_called()
 
     def test_discard_build_inputs_before_apply_preserves_offline_payload(self) -> None:
         staging = self.journal.directory(self.operation["operation_id"])

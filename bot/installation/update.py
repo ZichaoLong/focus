@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 
 from bot.atomic_file import atomic_write_text
 from bot.file_lock import acquire_file_lock, open_lock_file, release_file_lock
-from bot.installation import update_staging
+from bot.installation import update_staging, wheel_download
 from bot.installation.update_discovery import installed_build, installation_id, resolve_candidate
 from bot.installation.update_process import UpdateError, UpdateLaunchOutcomeUnknown
 from bot.platform_paths import default_data_root
@@ -340,6 +340,7 @@ class FocusUpdateController:
             if active is False:
                 try:
                     self._remove_staging(value)
+                    wheel_download.prune(wheel_download.retry_directory(self.journal.root), clear=True)
                 except (OSError, UpdateError):
                     value["error"] = "Check stopped, but staging cleanup failed; refresh status or retry cancellation"
                 else:
@@ -379,6 +380,8 @@ class FocusUpdateController:
                     progress=None,
                 )
                 self.journal.write(value)
+        if value["state"] == "failed":
+            self._reclaim_retry_locked(value)
         return {**{k: value[k] for k in PUBLIC_FIELDS}, "source": self._source(),
                 "check_result": None, "staging_bytes": None,
                 "restart_required": value["state"] in {"applying", "succeeded", "unknown"} or value["installation_started"],
@@ -392,11 +395,22 @@ class FocusUpdateController:
             return
         update_staging.remove_tree(self.journal.directory(operation_id))
 
+    def _reclaim_retry_locked(self, current: dict) -> None:
+        if current["state"] in {"checking", "cancelling", "applying", "unknown"}:
+            return
+        try:
+            wheel_download.prune(wheel_download.retry_directory(self.journal.root),
+                                 clear=current["state"] != "failed")
+        except OSError:
+            _LOG.warning("Cannot reclaim update retry files. Will retry later.", exc_info=True)
+
     def reclaim_staging(self) -> None:
         """Only reclaim settled or orphaned IDs. Never wait for systemd under the lock."""
         try:
             candidates = update_staging.managed_ids(self.journal.root)
-            current = self.journal.read()
+            with self.journal.locked():
+                current = self.journal.read()
+                self._reclaim_retry_locked(current)
         except (OSError, UpdateError):
             _LOG.warning("Cannot inspect update staging for cleanup", exc_info=True)
             return
@@ -543,6 +557,10 @@ class FocusUpdateController:
     def _installation_status_locked(self) -> dict:
         status = self._snapshot()
         installed = installed_build(self.journal.root)
+        if status["phase"] == "dependency_download" and status["progress"]:
+            # Existing Mobile managers append a percentage to the server message.
+            progress = status["progress"]
+            status["message"] += " · " + wheel_download.sizes(progress["current"], progress["total"])
         fields = ("operation_id", "target", "state", "requested_commit", "resolved_commit",
                   "phase", "progress", "message", "error")
         return {"installation_id": installation_id(self.journal.root), "installed": installed,

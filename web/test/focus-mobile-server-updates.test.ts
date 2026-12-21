@@ -148,6 +148,24 @@ function setOperation(value: ReturnType<typeof snapshot>, state: string, id: str
 }
 const prepared = (value: ReturnType<typeof snapshot>) => ({data:{...value, outcome:'prepared',target:'main',revision,version:''}});
 
+it('shows per-wheel bytes, transfer rate and percentage from an existing server check', async () => {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  const value = snapshot('a');
+  setOperation(value,'checking','a'.repeat(32));
+  const message = 'nodejs-wheel-binaries · 35.7 KiB/s · 41.4 MiB / 57.8 MiB';
+  Object.assign(value.operation, {phase:'dependency_download', message,
+    progress:{current:43407360, total:60588256, unit:'bytes'}});
+  try {
+    await openManager(page, ({action}) => {
+      expect(action).toBe('status');
+      return {data:value};
+    }, entries.slice(0,1));
+    await page.getByText('检查并准备全部').click();
+    await page.getByText(message + ' · 71%', {exact:true}).waitFor();
+    expect(await page.locator('.card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  } finally { await page.close(); }
+});
+
 it('retains a failed clone offline and retries just that installation and its aliases', async () => {
   const page = await browser.newPage();
   const a = snapshot('a'), c = snapshot('c');

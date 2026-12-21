@@ -69,6 +69,10 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
       }
       status = { ...status, target: body.target, state: 'checking', phase: body.target === 'stable' ? 'release_download' : 'source_clone',
         operation_id: body.target === 'stable' ? 'a'.repeat(32) : 'b'.repeat(32), operation_source: body.target === 'main' ? source : null };
+      if (mode === 'normal' && body.target === 'stable') status = {
+        ...status, phase: 'dependency_download', message: 'nodejs-wheel-binaries · 35.7 KiB/s',
+        progress: { current: 43407360, total: 60588256, unit: 'bytes' },
+      };
       payload = status;
     } else if (path === '/api/update/apply') {
       status = { ...status, state: 'applying', phase: 'apply_validate' };
@@ -80,7 +84,7 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
         await route.fulfill({ json: status }); return;
       }
       expect(body).toEqual({ operation_id: 'a'.repeat(32) });
-      status = { ...status, state: 'cancelling', phase: 'cancelling' };
+      status = { ...status, state: 'cancelling', phase: 'cancelling', message: '', progress: null };
       if (mode === 'lost') { await route.abort('connectionreset'); return; }
       payload = status;
     } else {
@@ -162,6 +166,13 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
     await cancel.waitFor();
     expect(await main.isDisabled()).toBe(true);
     expect(await stable.isDisabled()).toBe(true);
+    if (mode === 'normal') {
+      const progress = page.locator('.update-progress');
+      await progress.getByText('nodejs-wheel-binaries · 35.7 KiB/s').waitFor();
+      await progress.getByText(/41.4 MiB \/ 57.8 MiB \(71%\)/).waitFor();
+      expect(await page.getByText(/nodejs-wheel-binaries/).count()).toBe(1);
+      expect(await progress.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
     await cancel.click();
     const cancelling = page.getByRole('button', { name: 'Cancelling preparation', exact: true });
     await cancelling.waitFor();

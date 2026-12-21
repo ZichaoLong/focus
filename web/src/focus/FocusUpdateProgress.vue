@@ -53,7 +53,7 @@ function formatBytes(bytes: number): string {
     unit = candidate;
     if (value < 1024 || candidate === units[units.length - 1]) break;
   }
-  return `${value.toFixed(value >= 10 ? 0 : 1)} ${unit}`;
+  return `${Number(value.toFixed(1))} ${unit}`;
 }
 const progressText = computed(() => {
   const progress = props.status?.progress;
@@ -91,6 +91,9 @@ const heading = computed(() => {
     <p v-if="active && phaseElapsed">
       {{ t('focus.updatePhaseElapsed', { elapsed: phaseElapsed }) }}
     </p>
+    <p v-if="active && status?.phase === 'dependency_download' && status.progress">
+      {{ status.message }}
+    </p>
     <p v-if="active && progressText">
       {{ t('focus.updateProgress', { progress: progressText }) }}
     </p>
@@ -115,5 +118,5 @@ const heading = computed(() => {
 <style scoped>
 .update-progress { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .update-progress-heading { display: flex; align-items: center; gap: var(--space-2); }
-.update-progress p { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+.update-progress p { margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

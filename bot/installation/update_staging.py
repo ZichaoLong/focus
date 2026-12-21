@@ -14,6 +14,7 @@ from bot.installation.install_bundle import sha256_file
 from bot.installation.offline import verify_wheelhouse
 from bot.installation.python_runtime import venv_python
 from bot.installation.update_process import UpdateError
+from bot.installation.wheel_download import retry_directory, retry_files
 
 _LOG = logging.getLogger(__name__)
 _ID = re.compile(r"[0-9a-f]{32}")
@@ -59,6 +60,8 @@ def staging_bytes(root: pathlib.Path) -> int | None:
     """Count allocated space only on demand, without descending through symlinks."""
     total = 0
     try:
+        for _, info in retry_files(retry_directory(root)):
+            total += info.st_blocks * 512 if hasattr(info, "st_blocks") else info.st_size
         pending = [directory(root, op) for op in managed_ids(root)]
         while pending:
             path = pending.pop()

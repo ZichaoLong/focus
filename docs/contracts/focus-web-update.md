@@ -52,6 +52,18 @@ compatibility with the old environment is not sufficient evidence. Only then is
 the operation `ready`, with `python_runtime` in the existing `preflight` object.
 Runtime-cache preparation failures do not change the old service.
 
+For both main and stable, the target Python's pip resolves constraints, platform tags,
+indexes, proxies and certificates. The updater handles only HTTP(S) wheel transfers.
+Its download deadline expires after five minutes without newly received wheel bytes,
+with no wall time limit while bytes arrive. Output, previously downloaded bytes and
+repeated observations cannot extend the deadline. Individual requests can still fail or time out.
+Each file gets up to three transfer attempts. Resuming requires an index-provided SHA-256.
+On a new check pip still selects the candidate. Validate the range of a `206` response,
+restart on a full `200` and discard invalid ranges or mismatched content. Rehash complete
+files before reuse and retain all offline sealing, verification and trial installation steps.
+When changing the dedicated Python version, exercise both individual and batched downloads
+with separate metadata using its bundled pip.
+
 When building main, the updater resolves one Node/npm toolchain and reuses
 that validated pair for every Web command in the check. Resolution prefers an
 explicit stable toolchain path (`FOCUS_NODE_BIN`/`FOCUS_NPM_BIN`) and the updater
@@ -101,6 +113,9 @@ bytes when the response supplies a size. Raw Git/npm/pip output is not projected
 browser or a public journal, preventing credential-bearing URLs from leaking. Phase timing
 is diagnostic evidence and must not be used to invent percentages for unreported build or
 dependency work.
+During `dependency_download`, `message` identifies the package and the recent transfer
+rate when measurable. The current file's `progress` reports received bytes and an optional
+total. Batch status adds byte counts to the message. Percentages describe that file only.
 
 If a status read temporarily fails, the browser may continue polling at a bounded cadence but must mark
 the last known status stale; a network error is not evidence that the operation ended. An
@@ -117,6 +132,16 @@ by a new check.
 Each installation keeps disposable files under `_global/web-updates/<operation_id>`. After validating the bundle, discard the checkout (including Web dependencies) and build environment. After the trial install, discard the extracted validation files. Apply uses the retained bundle, wheelhouse, manifest, offline requirements and `preflight-venv`. A failed check attempts cleanup. Replacing a ready preparation removes only the original operation's staging.
 
 The initiating service and its replacement can wait in the background for the independent updater to exit. Service startup and subsequent checks also reclaim settled and orphaned directories. Only 32-character lowercase hexadecimal IDs under the managed root qualify. Skip symlinks, verify both check and apply units are inactive without queued jobs, then recheck the operation under lock before deletion. Protect checking, cancelling, ready, applying and unknown operations. Files left while the service is offline can be reclaimed on startup. Log failures for retry, preserving the installation result, shared Python, production environment and journal.
+
+The worker puts pip temporary files inside the operation and disables pip caching for
+the download. Leave shared caches and system temporary directories alone. After failure
+keep only short-lived retry files in `_global/web-updates/retry/<sha256>.part`, capped at
+128 MiB and 256 files per installation, preferring recent writes. Files without a SHA-256
+or known length and files exceeding the budget can still download inside the operation.
+Files expire 24 hours after their last write. Reclaim on startup, the next check or reading
+failed status, without a periodic scan. Clear retry files on successful preparation or
+confirmed cancellation after worker exit. Other instances must leave active and uncertain
+operations alone. Staging usage includes retry files.
 
 ## 3. Apply, restart, and result
 

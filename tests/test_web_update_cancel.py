@@ -43,11 +43,16 @@ class UpdateCancellationTests(unittest.TestCase):
         self.runtime.write_text('keep runtime')
 
     def test_cancel_waits_for_children_and_only_then_allows_a_different_target(self) -> None:
+        retry = self.staging.parent / 'retry'
+        retry.mkdir()
+        part = retry / ('a' * 64 + '.part')
+        part.write_bytes(b'pending')
         status = self.controller.cancel_check(self.operation_id)
         self.assertEqual(status['state'], 'cancelling')
         self.assertFalse(status['restart_required'])
         self.assertFalse(status['installation_started'])
         self.assertTrue(self.staging.exists())
+        self.assertTrue(part.exists())
         self.stop.assert_called_once_with(f'focus-update-{self.operation_id}-check.service')
         for action in (
             lambda: self.controller.start_check('main', ''),
@@ -63,6 +68,7 @@ class UpdateCancellationTests(unittest.TestCase):
         self.active.return_value = False
         self.assertEqual(self.controller.snapshot()['state'], 'cancelled')
         self.assertFalse(self.staging.exists())
+        self.assertFalse(retry.exists())
         self.assertEqual(self.runtime.read_text(), 'keep runtime')
         self.assertEqual(self.controller.cancel_check(self.operation_id)['state'], 'cancelled')
         self.stop.assert_called_once()
