@@ -31,6 +31,8 @@ from bot.atomic_file import atomic_write_text
 _DEFAULT_TERMINATE_TIMEOUT_SECONDS = 3.0
 _KILL_CONFIRM_TIMEOUT_SECONDS = 5.0
 _MONITOR_POLL_SECONDS = 0.05
+_LINUX_REAP_INTERVAL_SECONDS = 0.5
+_LINUX_REAP_BATCH_SIZE = 128
 _GUARD_FAILURE_EXIT_CODE = 70
 _CHILD_LAUNCH_FAILURE_EXIT_CODE = 127
 _WINDOWS_CREATE_SUSPENDED = 0x00000004
@@ -461,8 +463,28 @@ def _reap_adopted_posix_descendants(
             return
 
 
+def _reap_linux_adoptee_exits(leader_pid: int) -> bool:
+    """Reap only exited adoptees. Return True if the batch limit was reached."""
+
+    for _ in range(_LINUX_REAP_BATCH_SIZE):
+        try:
+            # The leader can exit immediately after Popen.wait times out. Peek
+            # without consuming its status. This thread is the sole waiter, so
+            # an exited adoptee keeps its PID until the targeted wait below.
+            exited = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if exited is None or exited.si_pid <= 0 or exited.si_pid == leader_pid:
+                return False
+            pid, _ = os.waitpid(exited.si_pid, os.WNOHANG)
+            if pid == 0:
+                return False
+        except (ChildProcessError, InterruptedError):
+            return False
+    # Give owner loss, shutdown signals and the leader a turn before draining more.
+    return True
+
+
 def _reap_exited_linux_children() -> bool:
-    """Reap exited adoptees and report whether any child still exists."""
+    """After Popen has reaped the leader, report whether any children remain."""
 
     while True:
         try:
@@ -581,6 +603,11 @@ def _terminate_posix_tree(
     # SIGKILL is not catchable. Waiting without a timeout is deliberate: the
     # guard must reap its direct child before it may release ownership.
     child.wait()
+    if owned.linux_subreaper:
+        # A parent can switch sessions after forking and leave a zombie in
+        # the original group. Settle that parent before requiring the group
+        # to disappear, so the zombie can be adopted and reaped here.
+        _terminate_linux_adopted_descendants(terminate_timeout_seconds)
     if not _wait_for_posix_group_exit(
         child,
         process_group_id,
@@ -589,8 +616,6 @@ def _terminate_posix_tree(
         raise ProcessTreeCleanupError(
             f"POSIX process group {process_group_id} still exists after SIGKILL"
         )
-    if owned.linux_subreaper:
-        _terminate_linux_adopted_descendants(terminate_timeout_seconds)
 
 
 def _wait_for_windows_job_exit(job: _WindowsJob, timeout_seconds: float) -> bool:
@@ -738,6 +763,31 @@ def _complete_guard(
     return int(returncode)
 
 
+def _wait_for_child_or_shutdown(
+    owned: _OwnedChild,
+    watcher: _ParentPipeWatcher,
+    shutdown_signals: _ShutdownSignals,
+) -> int | None:
+    next_reap = time.monotonic() + _LINUX_REAP_INTERVAL_SECONDS
+    reap_warned = False
+    while not watcher.parent_lost.is_set() and not shutdown_signals.requested.is_set():
+        try:
+            return owned.process.wait(timeout=_MONITOR_POLL_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+        if owned.linux_subreaper and time.monotonic() >= next_reap:
+            try:
+                full_batch = _reap_linux_adoptee_exits(owned.process.pid)
+            except OSError as exc:
+                # A failed observation must not terminate a healthy backend.
+                if not reap_warned:
+                    print(f"owned app-server guard could not reap adoptees: {exc}", file=sys.stderr)
+                    reap_warned = True
+                full_batch = False
+            next_reap = 0.0 if full_batch else time.monotonic() + _LINUX_REAP_INTERVAL_SECONDS
+    return None
+
+
 def run_guard(
     child_argv: Sequence[str],
     *,
@@ -792,24 +842,16 @@ def run_guard(
             return complete(_GUARD_FAILURE_EXIT_CODE)
 
         try:
-            while True:
-                if watcher.parent_lost.is_set() or shutdown_signals.requested.is_set():
-                    cleanup_had_failure = _cleanup_until_proved(owned, timeout)
-                    if cleanup_had_failure:
-                        return complete(_GUARD_FAILURE_EXIT_CODE)
-                    if shutdown_signals.number is not None:
-                        return complete(128 + shutdown_signals.number)
-                    return complete(0)
-                try:
-                    returncode = owned.process.wait(timeout=_MONITOR_POLL_SECONDS)
-                except subprocess.TimeoutExpired:
-                    continue
-                try:
-                    _settle_tree_after_natural_child_exit(owned, timeout)
-                except BaseException as exc:
-                    _cleanup_until_proved(owned, timeout, initial_error=exc)
+            returncode = _wait_for_child_or_shutdown(owned, watcher, shutdown_signals)
+            if returncode is None:
+                cleanup_had_failure = _cleanup_until_proved(owned, timeout)
+                if cleanup_had_failure:
                     return complete(_GUARD_FAILURE_EXIT_CODE)
-                return complete(_child_exit_code(returncode))
+                if shutdown_signals.number is not None:
+                    return complete(128 + shutdown_signals.number)
+                return complete(0)
+            _settle_tree_after_natural_child_exit(owned, timeout)
+            return complete(_child_exit_code(returncode))
         except BaseException as exc:
             _cleanup_until_proved(owned, timeout, initial_error=exc)
             return complete(_GUARD_FAILURE_EXIT_CODE)

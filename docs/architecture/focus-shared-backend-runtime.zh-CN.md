@@ -79,7 +79,10 @@ receipt 缺失或不匹配刻意不按普通崩溃处理。持久状态无法区
 
 平台证明边界为：
 
-- Linux：要求 subreaper，并收敛被收养的 descendants；
+- Linux 要求 guardian 成为 subreaper。运行期间，guardian 定期以非阻塞方式查看退出事件，
+  只回收已退出的被收养后代，保留仍在运行的后代。直接启动的子进程由 `Popen` 独占其退出状态。
+  关闭时，guardian 在确认该子进程退出后清理其余被收养的后代，再最终核验原进程组已消失。
+  这个顺序允许先清理另建会话的父进程，再收养并回收它留在原进程组的子进程。
 - Windows：app-server 在执行前进入 kill-on-close Job Object；
 - macOS：只能证明 app-server 与其 process group；主动建立新 session/group 的 tool/MCP descendant 可能在 service
   stop、reset 或 service crash 清理后继续存活，Focus 事后无法可靠发现或终止它。

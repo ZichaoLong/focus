@@ -101,7 +101,13 @@ tree proof.
 
 Platform proof boundaries are:
 
-- Linux requires a subreaper and converges adopted descendants;
+- Linux requires the guardian to act as a subreaper. During normal operation it
+  periodically checks for exits without blocking and reaps only exited adoptees.
+  Running descendants continue undisturbed. Only `Popen` collects the exit status
+  of the child it launched. Once that child has exited, the guardian cleans up
+  the remaining adoptees before the final check that the original group is gone.
+  This lets it settle a parent that changed sessions and then adopt and reap
+  any children that parent left in the original group.
 - Windows places app-server in a kill-on-close Job Object before execution;
 - macOS proves app-server and its process group. A tool or MCP descendant that
   deliberately creates a new session/group can survive service stop, reset, or

@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from typing import NamedTuple
 from unittest.mock import MagicMock, patch
 
 
@@ -236,6 +237,297 @@ ready_path.write_text(
 while True:
     time.sleep(1)
 """
+
+
+class _LinuxStat(NamedTuple):
+    state: str
+    parent: int
+    group: int
+    session: int
+    start: int
+
+
+def _linux_stat(pid: int) -> _LinuxStat | None:
+    try:
+        raw = pathlib.Path(f"/proc/{pid}/stat").read_bytes()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    # comm can contain spaces and parentheses. Field 22 identifies this PID's lifetime.
+    fields = raw.rsplit(b")", 1)[1].split()
+    return _LinuxStat(
+        fields[0].decode(), int(fields[1]), int(fields[2]), int(fields[3]), int(fields[19])
+    )
+
+
+def _linux_adoption_script() -> str:
+    return """
+import json
+import os
+import pathlib
+import signal
+import sys
+import time
+
+root = pathlib.Path(sys.argv[1])
+deadline = time.monotonic() + 60
+
+def wait_for(name):
+    while not (root / name).exists():
+        if time.monotonic() >= deadline:
+            os._exit(99)
+        time.sleep(0.01)
+
+for batch in range(int(sys.argv[2])):
+    middle = os.fork()
+    if not middle:
+        children = {}
+        reader, writer = os.pipe()
+        for i in range(-1 if batch == 0 else 0, int(sys.argv[3])):
+            pid = os.fork()
+            if not pid:
+                os.close(reader)
+                if i % 3 == 2:
+                    os.setsid()
+                elif i % 3 == 1:
+                    os.setpgid(0, 0)
+                os.close(writer)
+                # The first detached child stays alive until tree cleanup.
+                if i == -1:
+                    wait_for("never")
+                wait_for(f"exit-{batch}")
+                mode = (i // 3) % 3
+                if mode:
+                    os.kill(os.getpid(), signal.SIGTERM if mode == 1 else signal.SIGKILL)
+                os._exit(0)
+            children[i] = pid
+        os.close(writer)
+        os.read(reader, 1)  # EOF once every child has established its group/session.
+        (root / "pending").write_text(json.dumps(children))
+        os._exit(0)
+    if os.waitpid(middle, 0)[1] != 0:
+        sys.exit(98)
+    (root / "pending").rename(root / f"ready-{batch}")
+    wait_for(f"next-{batch}")
+sys.exit(int(sys.argv[4]))
+"""
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux child adoption")
+class LinuxRunningGuardTests(unittest.TestCase):
+    def test_detached_parent_can_hold_a_zombie_in_the_original_group(self) -> None:
+        # A parent can leave the launcher's group *after* forking. The group
+        # cannot disappear until this parent reaps its child or itself exits.
+        script = """
+import json, os, pathlib, sys, time
+root = pathlib.Path(sys.argv[1])
+leader = os.getpid()
+if not os.fork():
+    child = os.fork()
+    if not child:
+        os._exit(0)
+    os.setsid()
+    os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+    (root / "ready").write_text(json.dumps(dict(leader=leader, parent=os.getpid(), child=child)))
+    while not (root / "release").exists():
+        time.sleep(0.02)
+    os.waitpid(child, 0)
+    os._exit(0)
+while not (root / "exit").exists():
+    time.sleep(0.02)
+sys.exit(9)
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = pathlib.Path(tmpdir)
+            receipt = root / "receipt"
+            guard = subprocess.Popen(
+                _guard_argv(
+                    [sys.executable, "-c", script, tmpdir],
+                    cleanup_receipt_path=receipt,
+                    cleanup_token="split",
+                ),
+                stdin=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                _activate_guard(guard)
+                pids = _read_ready_record(root / "ready", guard)
+                child = _linux_stat(pids["child"])
+                parent = _linux_stat(pids["parent"])
+                self.assertEqual(parent.session, pids["parent"])
+                self.assertEqual(child.parent, pids["parent"])
+                self.assertEqual((child.state, child.group), ("Z", pids["leader"]))
+                (root / "exit").touch()
+                self.assertEqual(guard.wait(timeout=_PROCESS_TIMEOUT_SECONDS), 9)
+                self.assertEqual(json.loads(receipt.read_text()), {"cleanup_token": "split"})
+                for name, old in (("parent", parent), ("child", child)):
+                    after = _linux_stat(pids[name])
+                    self.assertTrue(after is None or after.start != old.start)
+            finally:
+                (root / "release").touch()
+                guard.stdin.close()
+                guard.wait(timeout=_PROCESS_TIMEOUT_SECONDS)
+
+    def test_leader_exiting_during_reap_keeps_its_real_wait_status(self) -> None:
+        from bot import owned_app_server_guard as guard_module
+
+        # Force the race between the timed wait and the first peek. Restrict
+        # actual waits to this subprocess so other test children are untouched.
+        waitid = os.waitid
+        for action, code in (
+            ("sys.exit(0)", 0),
+            ("sys.exit(37)", 37),
+            ("os.kill(os.getpid(), signal.SIGKILL)", 128 + signal.SIGKILL),
+        ):
+            with self.subTest(code=code), subprocess.Popen(
+                [sys.executable, "-c", f"import os, signal, sys\nsys.stdin.read()\n{action}"],
+                stdin=subprocess.PIPE,
+            ) as leader:
+                def exit_on_peek(kind: int, pid: int, flags: int) -> os.waitid_result:
+                    self.assertEqual((kind, pid), (os.P_ALL, 0))
+                    self.assertEqual(flags, os.WNOHANG | os.WNOWAIT | os.WEXITED)
+                    leader.stdin.close()
+                    waitid(os.P_PID, leader.pid, os.WEXITED | os.WNOWAIT)
+                    return waitid(os.P_PID, leader.pid, flags)
+
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    leader.wait(timeout=0)
+                with patch.object(os, "waitid", side_effect=exit_on_peek) as peek:
+                    self.assertFalse(guard_module._reap_linux_adoptee_exits(leader.pid))
+                peek.assert_called_once()
+                status = leader.wait(timeout=_PROCESS_TIMEOUT_SECONDS)
+                self.assertEqual(guard_module._child_exit_code(status), code)
+
+    def test_reaping_yields_after_a_batch_or_a_lost_wait_event(self) -> None:
+        from bot import owned_app_server_guard as guard_module
+
+        event = MagicMock(si_pid=42)
+        with (
+            patch.object(guard_module, "_LINUX_REAP_BATCH_SIZE", 2),
+            patch.object(os, "waitid", return_value=event),
+            patch.object(os, "waitpid", return_value=(42, 0)) as reap,
+        ):
+            self.assertTrue(guard_module._reap_linux_adoptee_exits(41))
+            self.assertEqual(reap.call_count, 2)
+            reap.assert_called_with(42, os.WNOHANG)
+            for result in (ChildProcessError(), InterruptedError(), (0, 0)):
+                reap.side_effect = [result]
+                self.assertFalse(guard_module._reap_linux_adoptee_exits(41))
+
+    def test_monitor_retries_wait_errors_without_stopping_or_flooding_stderr(self) -> None:
+        from bot import owned_app_server_guard as guard_module
+
+        child = MagicMock(pid=41)
+        timeout = subprocess.TimeoutExpired("leader", 0.05)
+        child.wait.side_effect = [timeout, timeout, timeout, 37]
+        watcher = MagicMock()
+        watcher.parent_lost.is_set.return_value = False
+        with (
+            patch.object(guard_module, "_LINUX_REAP_INTERVAL_SECONDS", 0),
+            patch.object(os, "waitid", side_effect=[OSError(), OSError(), None]) as peek,
+            patch("builtins.print") as warn,
+        ):
+            status = guard_module._wait_for_child_or_shutdown(
+                guard_module._OwnedChild(child, linux_subreaper=True),
+                watcher,
+                guard_module._ShutdownSignals(),
+            )
+        self.assertEqual(status, 37)
+        self.assertEqual(peek.call_count, 3)
+        warn.assert_called_once()
+
+    def test_abrupt_owner_pipe_loss_cleans_live_adoptees_before_receipt(self) -> None:
+        # Only this simulated Focus process holds the activation pipe's writer.
+        with tempfile.TemporaryDirectory() as tmpdir, subprocess.Popen(
+            [sys.executable, "-c", "import time; print('1', flush=True); time.sleep(60)"],
+            stdout=subprocess.PIPE,
+        ) as owner:
+            root = pathlib.Path(tmpdir)
+            receipt = root / "receipt"
+            guard = subprocess.Popen(
+                _guard_argv(
+                    [sys.executable, "-c", _linux_adoption_script(), tmpdir, "1", "3", "0"],
+                    cleanup_receipt_path=receipt,
+                    cleanup_token="lost",
+                ),
+                stdin=owner.stdout,
+            )
+            owner.stdout.close()
+            try:
+                pids = _read_ready_record(root / "ready-0", guard)
+                starts = {pid: _linux_stat(pid).start for pid in pids.values()}
+                self.assertFalse(receipt.exists())
+            finally:
+                owner.kill()
+                owner.wait(timeout=_PROCESS_TIMEOUT_SECONDS)
+                guard.wait(timeout=_PROCESS_TIMEOUT_SECONDS)
+            self.assertEqual(guard.returncode, 0)
+            self.assertEqual(json.loads(receipt.read_text()), {"cleanup_token": "lost"})
+            for pid, start in starts.items():
+                after = _linux_stat(pid)
+                self.assertTrue(after is None or after.start != start)
+
+    def test_reaps_batches_during_service_and_preserves_live_adoptees(self) -> None:
+        batches, size = 4, 24
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = pathlib.Path(tmpdir)
+            receipt = root / "receipt"
+            guard = subprocess.Popen(
+                _guard_argv(
+                    [
+                        sys.executable, "-c", _linux_adoption_script(),
+                        tmpdir, str(batches), str(size), "9",
+                    ],
+                    cleanup_receipt_path=receipt,
+                    cleanup_token="batch",
+                ),
+                stdin=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                _activate_guard(guard)
+                for batch in range(batches):
+                    pids = _read_ready_record(root / f"ready-{batch}", guard)
+                    if batch == 0:
+                        keeper = pids.pop("-1")
+                        initial = _linux_stat(keeper)
+                        self.assertIsNotNone(initial)
+                        keeper_start = initial.start
+                    self.assertEqual(len(pids), size)
+                    # Check adoption *before* allowing natural, SIGTERM and SIGKILL exits.
+                    identities = {}
+                    for index, pid in pids.items():
+                        stat = _linux_stat(pid)
+                        self.assertIsNotNone(stat)
+                        self.assertEqual(stat.parent, guard.pid)
+                        self.assertEqual(stat.group == pid, int(index) % 3 != 0)
+                        self.assertEqual(stat.session == pid, int(index) % 3 == 2)
+                        identities[pid] = stat.start
+                    (root / f"exit-{batch}").touch()
+                    deadline = time.monotonic() + 5.0
+                    while True:
+                        remaining = {
+                            pid: stat.state for pid, start in identities.items()
+                            if (stat := _linux_stat(pid)) is not None and stat.start == start
+                        }
+                        if not remaining or time.monotonic() >= deadline:
+                            break
+                        time.sleep(0.025)
+                    self.assertEqual(remaining, {}, f"batch {batch} still present in procfs")
+                    self.assertIsNone(guard.poll())
+                    self.assertFalse(receipt.exists())
+                    live = _linux_stat(keeper)
+                    self.assertIsNotNone(live)
+                    self.assertEqual((live.parent, live.start), (guard.pid, keeper_start))
+                    self.assertEqual(live.session, keeper)
+                    self.assertNotEqual(live.state, "Z")
+                    (root / f"next-{batch}").touch()
+                self.assertEqual(guard.wait(timeout=_PROCESS_TIMEOUT_SECONDS), 9)
+                self.assertEqual(json.loads(receipt.read_text()), {"cleanup_token": "batch"})
+                after = _linux_stat(keeper)
+                self.assertTrue(after is None or after.start != keeper_start)
+            finally:
+                guard.stdin.close()
+                guard.wait(timeout=_PROCESS_TIMEOUT_SECONDS)
 
 
 class OwnedAppServerGuardTests(unittest.TestCase):
