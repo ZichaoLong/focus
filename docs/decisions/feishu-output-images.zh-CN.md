@@ -273,25 +273,6 @@ execution card 可以继续显示 `图片生成` 之类的过程提示，但第�
 4. `imageGeneration` 只投递带 `savedPath` 的结果，并维持 turn 级去重 / 恢复账本
 5. 显式 `send-image` 保持 thread-scoped、fail-closed、独立图片消息 fanout 的简单形状
 
-当前仓库已补上一份薄 skill 示例：
-
-- `.agents/skills/feishu-send-image/`
-
-同时，`focusctl skill install` 会把当前受管 skills 一并安装到当前目录
-`.agents/skills/` 下，其中包括：
-
-- `feishu-send-image`
-- `feishu-scheduled-prompts`
-
-因此它是目录作用域的：
-
-- 在 `~` 下执行时，home 下的 Codex 线程都能发现
-- 在某个仓库目录下执行时，只对该仓库生效
-
-它只负责提示 Codex 在需要时调用：
-
-- `focusctl image send --path ...`
-
-而不把核心图片投递逻辑搬进 skill。
-
-后续仍建议继续观察上游 `imageGeneration` / `savedPath` / backend auth 能力的稳定性，但不要把它升级成本仓库主合同。
+可选技能 `feishu-send-image` 从 `bot/managed_skills/` 随包提供。在目标目录运行
+`focusctl skill install feishu-send-image`，只在用户授权向全部接收者发图时使用。
+[技能管理](../contracts/focusctl-command-matrix.zh-CN.md)与自动投递彼此独立。

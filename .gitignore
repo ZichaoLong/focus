@@ -22,6 +22,9 @@ config/codex.yaml
 # Local private agent preferences stay untracked.
 AGENTS.md
 AGENTS.zh-CN.md
+# Optional workspace copies installed by focusctl skill install.
+/.agents/skills/feishu-scheduled-prompts/
+/.agents/skills/feishu-send-image/
 .backuptodo
 _feishu_attachments/
 thread_memory_modes.lock

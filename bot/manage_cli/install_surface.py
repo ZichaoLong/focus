@@ -371,6 +371,7 @@ def _print_install_summary(
     print("    - focusctl --instance corp-a service start")
     print("  5. 可选安装飞书 skills")
     print("    - 先 cd 到目标目录，再执行 focusctl skill install")
+    print("    - 升级后在同一目录执行 focusctl skill status 和 focusctl skill update")
     print("    - 如需移除，回到同一目录执行 focusctl skill uninstall")
     print("    - 注意：focusctl uninstall/purge 不会删除各工作区中的 .agents/skills")
     if (

@@ -269,6 +269,22 @@ focusctl image send --thread-id <thread_id> --path ./diagram.png
 - `focusctl image send` 是 thread-scoped 动作：在 Codex turn 内可依赖自动注入的 `CODEX_THREAD_ID` 把图片发回当前 thread；若目标不是当前 thread，则必须显式提供 `--thread-id` 或 `--thread-name`。
 - 若在 Codex turn 中已经有本地图片文件，可用 `feishu-send-image` skill 调 `focusctl image send`，把图片发回当前 thread 当前 attached 的飞书会话；这个 skill 不负责跨 thread / 手动选目标。
 
+### 可选安装飞书技能
+
+在项目目录运行以下命令安装到 `.agents/skills/`。需要用户级安装时，在用户主目录运行。
+仅使用 Web 或终端可跳过。Focus 升级后，在原安装目录检查并更新技能。
+
+```bash
+focusctl skill install feishu-send-image
+focusctl skill install feishu-scheduled-prompts
+focusctl skill status
+focusctl skill update
+focusctl skill uninstall feishu-send-image
+```
+
+各命令可选填单个技能名。省略时安装全部、检查全部，更新和卸载仅针对受管安装。
+旧标记显示为 `legacy`，更新或卸载前请检查并备份手工改动。新版标记会检测本地内容变化。
+
 ## 多实例
 
 如果需要分别配置 Web、终端工作环境或不同的飞书机器人，可以创建命名实例：

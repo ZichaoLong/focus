@@ -20,7 +20,7 @@ from bot.managed_skills.workspace_lifecycle import (
     _handle_skill_install,
     _handle_skill_uninstall,
     _managed_skill_source_dir,
-    _skill_tree_matches_source,
+    _handle_skill_status,
 )
 from bot.public_command_contract import PUBLIC_COMMAND_SPECS
 from bot.version import __version__
@@ -64,11 +64,12 @@ class ManageCliSkillHelpParserTests(ManageCliTestCase):
         self.assertIn("autostart", rendered)
         self.assertIn("`uninstall|purge` 只清理本机安装面", rendered)
         self.assertIn("focusctl instance create corp-a", rendered)
+        self.assertIn("focusctl --instance corp-a web open", rendered)
         self.assertIn("focusctl skill install", rendered)
         self.assertIn("focusctl --instance default --instance corp-a service status", rendered)
         self.assertIn("创建、列出、删除命名实例", rendered)
         self.assertIn("查看或打开当前实例相关配置文件", rendered)
-        self.assertIn("安装或卸载 FOCUS 提供的工作区 skill", rendered)
+        self.assertIn("查看、安装、更新或卸载 FOCUS 提供的工作区 skill", rendered)
         self.assertNotIn("    install            ", rendered)
         self.assertNotIn("bootstrap-install", rendered)
 
@@ -197,7 +198,7 @@ class ManageCliSkillHelpParserTests(ManageCliTestCase):
     def test_handle_skill_install_is_noop_when_current_workspace_already_has_same_unmanaged_skill(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             workspace = pathlib.Path(tmpdir) / "workspace"
-            source = REPO_ROOT / ".agents" / "skills" / "feishu-send-image"
+            source = _managed_skill_source_dir("feishu-send-image")
             target = workspace / ".agents" / "skills" / "feishu-send-image"
             shutil.copytree(source, target)
 
@@ -210,20 +211,64 @@ class ManageCliSkillHelpParserTests(ManageCliTestCase):
             self.assertFalse((target / ".focus-managed").exists())
             self.assertIn("当前目录已可用 skill: feishu-send-image", stdout.getvalue())
 
-    def test_packaged_skill_source_matches_repo_workspace_skill(self) -> None:
-        repo_skill = REPO_ROOT / ".agents" / "skills" / "feishu-send-image"
+    def test_bulk_update_skips_unmanaged_and_missing_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as work, patch.object(pathlib.Path, "cwd", return_value=pathlib.Path(work)):
+            target = pathlib.Path(work) / ".agents" / "skills" / "feishu-send-image"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"manual")
+            self.assertEqual(_handle_skill_install(update_only=True), 0)
+            self.assertEqual(target.read_bytes(), b"manual")
+            self.assertFalse(target.with_name("feishu-scheduled-prompts").exists())
+            with self.assertRaisesRegex(ValueError, "未受管"):
+                _handle_skill_uninstall()
 
-        self.assertTrue(_skill_tree_matches_source(repo_skill, _managed_skill_source_dir()))
+    def test_named_install_and_update_only_managed_skills(self) -> None:
+        name = "feishu-scheduled-prompts"
+        with tempfile.TemporaryDirectory() as work, patch.object(pathlib.Path, "cwd", return_value=pathlib.Path(work)):
+            target = pathlib.Path(work) / ".agents" / "skills" / name
+            other = target.with_name("feishu-send-image")
+            with self.assertRaises(SystemExit) as result:
+                main(["skill", "install", name])
+            self.assertEqual(result.exception.code, 0)
+            self.assertFalse(other.exists())
+            marker = target / ".focus-managed"
+            self.assertIn("sha256=", marker.read_text())
+            output = io.StringIO()
+            with redirect_stdout(output):
+                _handle_skill_status(name)
+            self.assertIn(f"{name}: current", output.getvalue())
+            self.assertNotIn(other.name, output.getvalue())
+            with tempfile.TemporaryDirectory() as temp:
+                new = pathlib.Path(temp) / "new"
+                shutil.copytree(_managed_skill_source_dir(name), new)
+                (new / "SKILL.md").write_text("new", encoding="utf-8")
+                with patch("bot.managed_skills.workspace_lifecycle._managed_skill_source_dir", return_value=new):
+                    with redirect_stdout(output):
+                        _handle_skill_status()
+                    self.assertIn(f"{name}: outdated", output.getvalue())
+                    _handle_skill_install(update_only=True)
+                    self.assertEqual((target / "SKILL.md").read_text(), "new")
+                    self.assertFalse(other.exists())
+            _handle_skill_install("feishu-send-image")
+            _handle_skill_uninstall(name)
+            self.assertFalse(target.exists())
+            self.assertTrue(other.is_dir())
 
-    def test_packaged_scheduled_prompt_skill_source_matches_repo_workspace_skill(self) -> None:
-        repo_skill = REPO_ROOT / ".agents" / "skills" / "feishu-scheduled-prompts"
-
-        self.assertTrue(
-            _skill_tree_matches_source(
-                repo_skill,
-                _managed_skill_source_dir("feishu-scheduled-prompts"),
-            )
-        )
+    def test_legacy_marker_upgrade_preserves_subsequent_local_edits(self) -> None:
+        name = "feishu-send-image"
+        with tempfile.TemporaryDirectory() as work, patch.object(pathlib.Path, "cwd", return_value=pathlib.Path(work)):
+            target = pathlib.Path(work) / ".agents" / "skills" / name
+            target.mkdir(parents=True)
+            marker = target / ".focus-managed"
+            marker.write_text(f"managed_by=focus\nskill={name}\n")
+            _handle_skill_install(name, update_only=True)
+            self.assertIn("sha256=", marker.read_text())
+            (target / "SKILL.md").write_text("custom")
+            with self.assertRaisesRegex(ValueError, "本地修改"):
+                _handle_skill_install(name, update_only=True)
+            with self.assertRaisesRegex(ValueError, "本地修改"):
+                _handle_skill_uninstall(name)
+            self.assertEqual((target / "SKILL.md").read_text(), "custom")
 
     def test_pyproject_includes_scheduled_prompt_skill_payload(self) -> None:
         pyproject_path = REPO_ROOT / "pyproject.toml"

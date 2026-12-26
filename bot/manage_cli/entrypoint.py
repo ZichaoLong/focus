@@ -16,7 +16,9 @@ from bot.platform_paths import default_config_root, default_log_file, is_windows
 from bot.service_manager import ServiceManagerError
 from bot.version import __version__
 from bot.managed_skills.workspace_lifecycle import (
+    SKILL_NAMES,
     _handle_skill_install,
+    _handle_skill_status,
     _handle_skill_uninstall,
 )
 
@@ -103,9 +105,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "\n"
             "  多实例:\n"
             "    focusctl instance create corp-a\n"
-            "    focusctl --instance corp-a config env --open（按需）\n"
             "    focusctl --instance corp-a service autostart enable\n"
             "    focusctl --instance corp-a service start\n"
+            "    focusctl --instance corp-a web open\n"
             "\n"
             "  在目标目录启用飞书 skills（可选）:\n"
             "    focusctl skill install\n"
@@ -320,11 +322,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     skill_parser = subparsers.add_parser(
         "skill",
-        help="安装或卸载 FOCUS 提供的工作区 skill。",
+        help="查看、安装、更新或卸载 FOCUS 提供的工作区 skill。",
         description=(
             "Skill 管理。\n"
             "在当前目录 `.agents/skills` 安装或卸载 FOCUS 自带的工作区 skills。\n"
-            "在 `~` 下执行时，home 下线程可发现；在仓库目录下执行时，只对该仓库生效。\n"
+            "在用户主目录执行时安装用户级技能，在项目目录执行时安装项目级技能。\n"
             "注意：`focusctl skill ...` 不接受顶层 `--instance`。"
         ),
         formatter_class=_HelpFormatter,
@@ -335,24 +337,14 @@ def _build_parser() -> argparse.ArgumentParser:
         title="skill commands",
         metavar="skill-command",
     )
-    skill_subparsers.add_parser(
-        "install",
-        help="安装 FOCUS 自带的受管 skills 到当前目录。",
-        description=(
-            "把 FOCUS 自带的受管 skills 安装到当前目录 `.agents/skills`。\n"
-            "当前包括：`feishu-send-image`、`feishu-scheduled-prompts`。"
-        ),
-        formatter_class=_HelpFormatter,
-    )
-    skill_subparsers.add_parser(
-        "uninstall",
-        help="卸载当前目录下 FOCUS 受管安装的 skills。",
-        description=(
-            "删除当前目录 `.agents/skills` 下 FOCUS 受管安装的 skills；"
-            "不会删除其他来源的 skills。"
-        ),
-        formatter_class=_HelpFormatter,
-    )
+    for action, help_text in (
+        ("status", "显示各技能的安装状态、本地与随包内容版本。"),
+        ("install", "安装随包技能，省略名称时安装全部。"),
+        ("update", "更新已受管的技能，跳过未安装和非受管目录。"),
+        ("uninstall", "移除受管技能，保留其他来源的技能。"),
+    ):
+        command = skill_subparsers.add_parser(action, help=help_text, description=help_text)
+        command.add_argument("name", choices=SKILL_NAMES, nargs="?", help="仅处理指定技能。")
 
     subparsers.add_parser(
         "uninstall",
@@ -495,10 +487,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "skill":
             if requested_instances:
                 raise ValueError("`focusctl skill ...` 不接受顶层 `--instance`。")
-            if args.skill_command == "install":
-                raise SystemExit(_handle_skill_install())
+            if args.skill_command == "status":
+                raise SystemExit(_handle_skill_status(args.name))
+            if args.skill_command in {"install", "update"}:
+                raise SystemExit(_handle_skill_install(args.name, update_only=args.skill_command == "update"))
             if args.skill_command == "uninstall":
-                raise SystemExit(_handle_skill_uninstall())
+                raise SystemExit(_handle_skill_uninstall(args.name))
         if args.command == "uninstall":
             raise SystemExit(_handle_uninstall(purge=False))
         if args.command == "purge":

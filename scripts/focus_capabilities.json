@@ -3171,6 +3171,10 @@
         {
           "path": "bot/runtime_admin/cli.py",
           "symbol": "main"
+        },
+        {
+          "path": "bot/manage_cli/entrypoint.py",
+          "symbol": "main"
         }
       ],
       "owner": [
@@ -3197,6 +3201,10 @@
         {
           "path": "bot/runtime_admin/application.py",
           "symbol": "RuntimeAdminApplication"
+        },
+        {
+          "path": "bot/managed_skills/workspace_lifecycle.py",
+          "symbol": "_handle_skill_install"
         }
       ],
       "contract": [
@@ -3217,7 +3225,8 @@
             "tests/runtime_admin/test_cli_dispatch.py",
             "tests/runtime_admin/test_cli_presentation.py",
             "tests/runtime_admin/test_cli_lifecycle.py",
-            "tests/test_runtime_admin_binding_application.py"
+            "tests/test_runtime_admin_binding_application.py",
+            "tests/manage_cli/test_skill_help_parser.py"
           ]
         }
       ],
@@ -3708,6 +3717,10 @@
         {
           "path": "bot/installation/installer.py",
           "symbol": "main"
+        },
+        {
+          "path": "bot/manage_cli/install_surface.py",
+          "symbol": "_print_install_summary"
         }
       ],
       "owner": [
@@ -3746,7 +3759,8 @@
             "tests/test_python_runtime.py",
             "tests/test_web_update_worker.py",
             "tests/build_support/test_install_bundle.py",
-            "tests/build_support/test_python_distribution.py"
+            "tests/build_support/test_python_distribution.py",
+            "tests/manage_cli/test_bootstrap_install_completion.py"
           ]
         }
       ],

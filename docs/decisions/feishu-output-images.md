@@ -311,25 +311,6 @@ The formal direction is now:
 4. only deliver `imageGeneration` results that have `savedPath`, with per-turn dedupe / recovery state
 5. keep explicit `send-image` thread-scoped, fail-closed, and shaped as standalone image-message fanout
 
-The repository now also includes one thin skill example:
-
-- `.agents/skills/feishu-send-image/`
-
-`focusctl skill install` installs the current managed skill set into the
-current directory's `.agents/skills/`, including:
-
-- `feishu-send-image`
-- `feishu-scheduled-prompts`
-
-That makes it directory-scoped:
-
-- run it in `~` if you want home-level Codex threads to discover it
-- run it in a repository if you want it to apply only to that repository
-
-It only tells Codex to call:
-
-- `focusctl image send --path ...`
-
-rather than moving core image-delivery logic into the skill layer.
-
-It is still worth observing upstream `imageGeneration` / `savedPath` / backend-auth stability, but that path should not be promoted into the repository's primary contract.
+The optional `feishu-send-image` skill ships from `bot/managed_skills/`. Run
+`focusctl skill install feishu-send-image` in the target directory and use it only when the user has
+authorized all recipients. [Skill management](../contracts/focusctl-command-matrix.md) is independent of automatic delivery.

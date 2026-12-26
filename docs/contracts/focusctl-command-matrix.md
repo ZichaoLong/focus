@@ -514,13 +514,19 @@ Contract:
 
 | Command | Purpose | Type | Feishu counterpart |
 | --- | --- | --- | --- |
-| `focusctl skill install` | Install the workspace skills packaged by FOCUS under the current directory's `.agents/skills` | mutating | none |
-| `focusctl skill uninstall` | Remove workspace skills in the current directory that FOCUS explicitly marked as managed installations | mutating | none |
+| `focusctl skill status [name]` | Show local and packaged content versions and management state | read-only | none |
+| `focusctl skill install [name]` | Install packaged skills under the current directory's `.agents/skills` | mutating | none |
+| `focusctl skill update [name]` | Update managed skills only, skipping missing and unmanaged directories | mutating | none |
+| `focusctl skill uninstall [name]` | Remove managed skills | mutating | none |
 
 Contract:
 
 - `skill` is current-working-directory scoped and does not accept top-level
   `--instance`.
+- Select `feishu-send-image` or `feishu-scheduled-prompts`, or omit the name to consider all
+  packaged skills. A content digest in `.focus-managed` protects locally modified files from
+  replacement and removal. Inspect `legacy` copies before updating because old markers lack a
+  digest. Versions follow skill content. Focus upgrades leave other directories untouched.
 - Installation does not overwrite a different unmanaged directory, and
   uninstall does not remove a skill without the FOCUS managed marker.
 - Machine-level `focusctl uninstall` / `purge` do not traverse or remove skills

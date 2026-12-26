@@ -438,12 +438,17 @@ binding-local `current_thread_title`，也不会显示 thread preview。
 
 | 命令 | 作用 | 类型 | 飞书对应 |
 | --- | --- | --- | --- |
-| `focusctl skill install` | 把 FOCUS 打包的 workspace skills 安装到当前目录的 `.agents/skills` | 变更 | 无 |
-| `focusctl skill uninstall` | 从当前目录删除 FOCUS 明确标记为受管安装的 workspace skills | 变更 | 无 |
+| `focusctl skill status [name]` | 显示本地和随包内容版本及受管状态 | 只读 | 无 |
+| `focusctl skill install [name]` | 将随包技能安装到当前目录的 `.agents/skills` | 变更 | 无 |
+| `focusctl skill update [name]` | 仅更新已受管的技能，跳过未安装和非受管目录 | 变更 | 无 |
+| `focusctl skill uninstall [name]` | 删除受管技能 | 变更 | 无 |
 
 合同：
 
 - `skill` 是 current-working-directory scoped，不接受顶层 `--instance`。
+- 可指定 `feishu-send-image` 或 `feishu-scheduled-prompts`，省略时检查所有随包技能。
+  `.focus-managed` 记录内容摘要。检测到手工修改时拒绝覆盖和删除。旧标记显示为 `legacy`，
+  没有原始摘要可供比对，更新前应自行核对。版本随技能内容变化，升级 Focus 不主动改动其他目录。
 - 安装不会覆盖内容不同的非 FOCUS 受管目录；卸载也不会删除未带 FOCUS
   受管 marker 的 skill。
 - 机器级 `focusctl uninstall` / `purge` 不遍历、不删除各工作区中已安装的 skills。
