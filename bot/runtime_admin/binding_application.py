@@ -29,6 +29,7 @@ from bot.reason_codes import (
     PROMPT_DENIED_FEISHU_DISABLED,
     PROMPT_DENIED_BY_INTERACTION_OWNER,
     PROMPT_DENIED_BY_RUNNING_TURN,
+    PROMPT_TARGET_CHANGED,
     ReasonedCheck,
 )
 from bot.runtime_admin.binding_clear import (
@@ -537,12 +538,16 @@ class RuntimeAdminBindingApplication:
         check = self.binding_clear_check_locked(binding)
         return check.allowed, check.reason_text
 
-    def binding_prompt_check(self, binding: ChatBindingKey) -> ReasonedCheck:
+    def binding_prompt_check(
+        self, binding: ChatBindingKey, *, expected_thread_id: str = ""
+    ) -> ReasonedCheck:
         with self._lock:
             snapshot = self._binding_runtime.binding_runtime_snapshot_locked(
                 binding
             )
-        return self._binding_prompt_check_from_snapshot(binding, snapshot)
+        return self._binding_prompt_check_from_snapshot(
+            binding, snapshot, expected_thread_id=expected_thread_id
+        )
 
     def binding_prompt_check_locked(
         self,
@@ -556,6 +561,7 @@ class RuntimeAdminBindingApplication:
         binding: ChatBindingKey,
         *,
         text: str,
+        expected_thread_id: str = "",
         actor_open_id: str = "",
         input_items: list[dict[str, Any]]
         | tuple[dict[str, Any], ...]
@@ -579,7 +585,7 @@ class RuntimeAdminBindingApplication:
                 "binding/submit-prompt 的 display_mode 只支持 "
                 "`silent` 或 `announce`。"
             )
-        check = self.binding_prompt_check(binding)
+        check = self.binding_prompt_check(binding, expected_thread_id=expected_thread_id)
         if (
             not check.allowed
             and check.reason_code != PROMPT_DENIED_BY_RUNNING_TURN
@@ -598,6 +604,7 @@ class RuntimeAdminBindingApplication:
             }
         return self._submit_prompt_for_control(
             binding,
+            expected_thread_id=expected_thread_id,
             text=prompt_text,
             actor_open_id=str(actor_open_id or "").strip(),
             input_items=normalized_input_items or None,
@@ -609,6 +616,8 @@ class RuntimeAdminBindingApplication:
         self,
         binding: ChatBindingKey,
         snapshot: Any,
+        *,
+        expected_thread_id: str = "",
     ) -> ReasonedCheck:
         if self._submit_prompt_for_control is None:
             return ReasonedCheck.deny(PROMPT_DENIED_FEISHU_DISABLED, "Feishu is disabled")
@@ -627,6 +636,10 @@ class RuntimeAdminBindingApplication:
             if hasattr(snapshot, "thread_id")
             else snapshot.get("thread_id", "")
         ).strip()
+        if expected_thread_id and thread_id != expected_thread_id:
+            return ReasonedCheck.deny(
+                PROMPT_TARGET_CHANGED, "飞书会话已切换或解除线程绑定，已拒绝提交。"
+            )
         feishu_runtime_state = str(
             snapshot.feishu_runtime_state
             if hasattr(snapshot, "feishu_runtime_state")

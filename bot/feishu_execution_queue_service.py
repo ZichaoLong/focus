@@ -27,7 +27,7 @@ from bot.feishu_execution_queue import (
     StartPromptEffect,
 )
 from bot.prompt_input_items import replace_text_input_items
-from bot.reason_codes import PROMPT_DENIED_BY_INTERACTION_OWNER, ReasonedCheck
+from bot.reason_codes import PROMPT_DENIED_BY_INTERACTION_OWNER, PROMPT_TARGET_CHANGED, ReasonedCheck
 from bot.runtime_loop import RuntimeContextGuard
 
 
@@ -119,6 +119,7 @@ class FeishuExecutionQueueService:
         text: str,
         *,
         message_id: str = "",
+        expected_thread_id: str = "",
         actor_open_id: str = "",
         input_items: list[dict[str, Any]] | None = None,
         synthetic_source: str = "",
@@ -129,6 +130,13 @@ class FeishuExecutionQueueService:
         ingress = self._ports.ingress_snapshot(sender_id, chat_id, message_id)
         binding_id = format_binding_id(ingress.binding)
         response_root_thread_id = ingress.current_root_thread_id
+        if expected_thread_id and response_root_thread_id != expected_thread_id:
+            return self._denied(
+                binding_id,
+                response_root_thread_id,
+                reason_code=PROMPT_TARGET_CHANGED,
+                reason="飞书会话已切换或解除线程绑定，已拒绝提交。",
+            )
         preprojection_local_turn_id = ""
         other_binding_continuity = False
         with self._ports.lock:
@@ -170,10 +178,21 @@ class FeishuExecutionQueueService:
             and not exact_queue_continuity
             and not preprojection_local_turn_id
         ):
+            def target_current() -> bool:
+                with self._ports.lock:
+                    current = self._ports.binding_execution_snapshot_locked(ingress.binding)
+                    return bool(
+                        current and current.active and current.root_thread_id == expected_thread_id
+                    )
+
             result = self._ports.start_prompt(
                 sender_id,
                 chat_id,
                 text,
+                expected_binding=ingress.binding if expected_thread_id else None,
+                expected_root_thread_id=expected_thread_id,
+                exact_admission_guard=target_current if expected_thread_id else None,
+                exact_mutation_guard=target_current if expected_thread_id else None,
                 message_id=message_id,
                 actor_open_id=actor_open_id,
                 input_items=input_items,

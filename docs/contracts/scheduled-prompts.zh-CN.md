@@ -8,7 +8,7 @@
 
 它覆盖三层：
 
-- service control plane：`binding/submit-prompt`
+- service control plane：`binding/submit-prompt` 和 `binding/submit-prompt-if-current`
 - 本地 CLI：`focusctl prompt send`
 - Linux `systemd --user` managed skill：`feishu-scheduled-prompts`
 
@@ -27,6 +27,11 @@
 - 另起一个裸 Codex backend 去恢复同一 thread
 
 ## 2. `binding/submit-prompt`
+
+固定线程的提交使用独立方法 `binding/submit-prompt-if-current`，必填非空字符串
+`expected_thread_id`。这样旧服务会拒绝未知方法，避免忽略条件后继续提交。目标 binding
+缺失、无绑定线程或线程不符时拒绝，不新建线程。准入、恢复和发送前复核目标，入队和出队仍按
+第 6 节约束。不得自动降级成普通提交。下文允许创建线程的行为仅适用于跟随 binding 的普通方法。
 
 control plane 新增：
 
@@ -64,11 +69,11 @@ control plane 新增：
 
 本地 CLI 新增：
 
-- `focusctl [--instance <name>] prompt send --binding-id <binding_id> (--text <text> | --text-file <file>)`
+- `focusctl [--instance <name>] prompt send --binding-id <binding_id> [--expected-thread-id <id>] (--text <text> | --text-file <file>)`
 
 它的合同是：
 
-- 这是 `binding/submit-prompt` 的正式本地入口
+- 带 `--expected-thread-id` 时使用固定线程方法，省略时使用 `binding/submit-prompt`
 - 默认是 `display_mode=silent`
 - 可额外传：
   - `--synthetic-source`
@@ -96,6 +101,11 @@ control plane 新增：
 当前没有更复杂的消息编排合同。
 
 ## 5. `feishu-scheduled-prompts` skill
+
+新任务默认固定 `CODEX_THREAD_ID`，也可用 `create --thread-id <id>` 明确指定。两者都没有时
+拒绝创建，除非显式选择 `--follow-binding`。旧任务缺少目标字段时仍跟随会话，包括切换线程和
+无绑定线程时新建。列表及详情显示目标模式。任务 ID 在当前系统用户的所有工作区和实例间共享。
+同名任务默认拒绝覆盖，核对后仅允许 `--replace` 更新同一实例、绑定和目标的任务。
 
 当前正式提供一个 Linux-only managed skill：
 
@@ -150,7 +160,7 @@ Recurring timer 必须有明确终止策略。`systemd --user` 只理解
    turn/root mismatch 与 attach/preflight 失败仍必须 fail-closed；writer denial、start response 或其中返回的 `turn.id`
    不建立 continuity。
 4. 当前不做跨实例自动抢占 live runtime owner。
-5. Linux skill 只是调度壳；真正执行面仍是 `binding/submit-prompt`。
+5. Linux skill 只负责调度，执行统一经过第 2 节的服务端准入。
 6. `display_mode=announce` 是 `turn/start` submission 被上游接受后的通知，绝不是预先准入的证据，也不得在 submission 被接受前公告。
 7. helper 持久化的 prompt、task metadata 与生成的 user unit 都可能暴露输入内容或 binding 信息，必须以当前用户私有权限写入；task 目录为 `0700`，文件为 `0600`。
 
@@ -227,3 +237,12 @@ PID-bound blank lease 与本地 execution anchor，而不是 queue receipt；mat
 - macOS / Windows 当前没有对应的受管定时 helper 合同
 
 如果后续新增跨平台 scheduler 产品面，本文必须同步更新。
+
+### 7.1 Web 定时任务评估
+
+[官方定时任务](https://learn.chatgpt.com/docs/automations)支持已有对话续跑。Codex 0.180.0
+的[输入协议](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/README.md#delivered-prompts-in-turn-summaries)
+能标记由外部调度器提交的输入，[RPC 列表](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/common.rs)
+没有提供供 Focus 管理通用定时任务的接口。保留 Linux 飞书定时器。若提供独立 Web 调度，
+需要给出实例与线程身份、无人值守准入、交互归属、取消和重启后防重放的合同。
+当前不让无前端身份的定时器借用 Web 会话、调用裸 Codex 或绕过共享后端。

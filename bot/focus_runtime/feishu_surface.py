@@ -980,6 +980,7 @@ class FeishuSurface:
         text: str,
         *,
         message_id: str = "",
+        expected_thread_id: str = "",
         actor_open_id: str = "",
         input_items: list[dict[str, Any]] | None = None,
         synthetic_source: str = "",
@@ -991,6 +992,7 @@ class FeishuSurface:
             chat_id,
             text,
             message_id=message_id,
+            expected_thread_id=expected_thread_id,
             actor_open_id=actor_open_id,
             input_items=input_items,
             synthetic_source=synthetic_source,
@@ -1269,6 +1271,7 @@ class FeishuSurface:
         binding: ChatBindingKey,
         *,
         text: str,
+        expected_thread_id: str = "",
         actor_open_id: str = "",
         input_items: list[dict[str, Any]] | None = None,
         synthetic_source: str = "",
@@ -1285,6 +1288,7 @@ class FeishuSurface:
             binding[0],
             binding[1],
             normalized_text,
+            expected_thread_id=expected_thread_id,
             actor_open_id=str(actor_open_id or "").strip(),
             input_items=(
                 list(input_items) if input_items is not None else None

@@ -383,6 +383,19 @@ class FeishuExecutionQueueServiceTests(unittest.TestCase):
         self.assertTrue(env.execution_snapshot.has_inflight_execution)
         self.assertFalse(env.queue.snapshot(env.binding).has_pending_or_draining)
 
+    def test_pinned_prompt_revalidates_both_immediate_and_queue_targets(self) -> None:
+        env = _QueueServiceEnvironment()
+        for anchored in (False, True):
+            env.ingress = replace(env.ingress, has_execution_anchor=anchored)
+            for expected, current in (("old", "root-a"), ("root-a", "changed")):
+                env.execution_snapshot = replace(env.execution_snapshot, root_thread_id=current)
+                result = env.service.start_or_enqueue_prompt(
+                    *env.binding, "scheduled", expected_thread_id=expected, surface_failures=False,
+                )
+                self.assertFalse(result["started"] or result["queued"], result)
+        self.assertEqual(env.prompt_starts, [])
+        self.assertEqual(env.replies, [])
+
     def test_prompt_and_compact_reject_locked_root_replacement_at_enqueue(self) -> None:
         for kind in ("prompt", "compact"):
             with self.subTest(kind=kind):

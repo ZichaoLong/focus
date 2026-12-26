@@ -435,6 +435,31 @@ class CodexHandlerRuntimeAdminTests(CodexHandlerHarness):
         self.assertEqual(handler._adapter.start_turn_calls[-1]["text"], "继续分析")
         self.assertEqual(bot.replies, [])
 
+    def test_pinned_prompt_rejects_rebinding_without_announcing_or_starting(self) -> None:
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        data_dir = pathlib.Path(tempdir.name)
+        handler, bot = self._make_handler(data_dir=data_dir)
+        _reg(handler, bot)
+        thread = ThreadSummary(
+            thread_id="current", cwd="/tmp/project", name="demo", preview="",
+            created_at=0, updated_at=0, source="appServer", status="idle",
+        )
+        _bind_authoritative_thread(handler, "ou_user", "c1", thread)
+        method = "binding/submit-prompt-if-current"
+        params = dict(binding_id="p2p:ou_user:c1", text="test", display_mode="announce")
+        for invalid in ("", " ", None, 1):
+            with self.assertRaisesRegex(ServiceControlError, "expected_thread_id"):
+                control_request(data_dir, method, dict(params, expected_thread_id=invalid))
+        denied = control_request(data_dir, method, dict(params, expected_thread_id="old"))
+        self.assertEqual(denied["reason_code"], "prompt_target_changed")
+        self.assertFalse(denied["started"] or denied["queued"])
+        self.assertEqual(handler._adapter.start_turn_calls, [])
+        self.assertEqual(bot.replies, [])
+        started = control_request(data_dir, method, dict(params, expected_thread_id="current"))
+        self.assertTrue(started["started"], started)
+        self.assertEqual(handler._adapter.start_turn_calls[-1]["thread_id"], "current")
+
     def test_service_control_plane_binding_submit_prompt_rejects_missing_binding(self) -> None:
         tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(tempdir.cleanup)

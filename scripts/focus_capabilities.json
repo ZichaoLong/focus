@@ -3175,6 +3175,10 @@
         {
           "path": "bot/manage_cli/entrypoint.py",
           "symbol": "main"
+        },
+        {
+          "path": "bot/managed_skills/feishu_scheduled_prompts/skill/scripts/manage_scheduled_prompt.py",
+          "symbol": "create_task"
         }
       ],
       "owner": [
@@ -3205,6 +3209,10 @@
         {
           "path": "bot/managed_skills/workspace_lifecycle.py",
           "symbol": "_handle_skill_install"
+        },
+        {
+          "path": "bot/feishu_execution_queue_service.py",
+          "symbol": "FeishuExecutionQueueService.start_or_enqueue_prompt"
         }
       ],
       "contract": [
@@ -3215,6 +3223,14 @@
         {
           "path": "docs/architecture/focus-design.zh-CN.md",
           "heading": "2.2 应用事务 owner"
+        },
+        {
+          "path": "docs/contracts/scheduled-prompts.zh-CN.md",
+          "heading": "3. `focusctl prompt send`"
+        },
+        {
+          "path": "docs/contracts/scheduled-prompts.zh-CN.md",
+          "heading": "5. `feishu-scheduled-prompts` skill"
         }
       ],
       "focused-test": [
@@ -3226,7 +3242,9 @@
             "tests/runtime_admin/test_cli_presentation.py",
             "tests/runtime_admin/test_cli_lifecycle.py",
             "tests/test_runtime_admin_binding_application.py",
-            "tests/manage_cli/test_skill_help_parser.py"
+            "tests/manage_cli/test_skill_help_parser.py",
+            "tests/test_scheduled_prompt_skill.py",
+            "tests/test_feishu_execution_queue_service.py"
           ]
         }
       ],

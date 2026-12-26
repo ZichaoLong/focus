@@ -1,4 +1,5 @@
 import pathlib
+import shlex
 import stat
 import tempfile
 import types
@@ -112,8 +113,12 @@ class ScheduledPromptSkillTests(unittest.TestCase):
         service = render_service_unit(spec)
         timer = render_timer_unit(spec)
 
-        self.assertIn("prompt send", service)
+        self.assertIn('"prompt" "send"', service)
         self.assertIn("--binding-id", service)
+        self.assertNotIn("--expected-thread-id", service)
+        pinned = render_service_unit(replace(spec, expected_thread_id="thread-1"))
+        argv = shlex.split(pinned.split("ExecStart=:", 1)[1])
+        self.assertEqual(argv[-2:], ["--expected-thread-id", "thread-1"])
         self.assertIn("OnCalendar=Mon..Fri 15:25", timer)
         self.assertIn("Persistent=true", timer)
 
@@ -167,6 +172,7 @@ class ScheduledPromptSkillTests(unittest.TestCase):
             "ctl_path",
             "instance",
             "binding_id",
+            "expected_thread_id",
             "prompt_file",
             "synthetic_source",
             "display_mode",
@@ -187,6 +193,9 @@ class ScheduledPromptSkillTests(unittest.TestCase):
                 task_id="morning-follow-up",
                 instance="explorer",
                 binding_id="p2p:ou_user:chat-1",
+                thread_id=None,
+                follow_binding=False,
+                replace=False,
                 on_calendar="2026-05-10 09:35",
                 prompt_file=str(prompt_file),
                 description="Morning follow-up",
@@ -206,6 +215,7 @@ class ScheduledPromptSkillTests(unittest.TestCase):
                 {
                     "XDG_DATA_HOME": str(root / "xdg-data"),
                     "XDG_CONFIG_HOME": str(root / "xdg-config"),
+                    "CODEX_THREAD_ID": "thread-1",
                 },
                 clear=False,
             ):
@@ -242,6 +252,26 @@ class ScheduledPromptSkillTests(unittest.TestCase):
                 specs = list_specs()
                 self.assertEqual(len(specs), 1)
                 self.assertEqual(specs[0].binding_id, "p2p:ou_user:chat-1")
+                self.assertEqual(specs[0].expected_thread_id, "thread-1")
+                with patch(
+                    "bot.managed_skills.feishu_scheduled_prompts.skill.scripts.manage_scheduled_prompt._run_systemctl",
+                    side_effect=_fake_systemctl,
+                ):
+                    with self.assertRaisesRegex(ValueError, "同名任务"):
+                        create_task(args)
+                    args.replace = True
+                    self.assertEqual(create_task(args), 0)
+                    self.assertEqual(systemctl_calls[-1][0], "restart")
+                    args.follow_binding = True
+                    with self.assertRaisesRegex(ValueError, "目标线程不同"):
+                        create_task(args)
+                    args.task_id = "follow"
+                    self.assertEqual(create_task(args), 0)
+                    self.assertNotIn("--expected-thread-id", service_unit_path("follow").read_text())
+                    args.follow_binding = False
+                    with patch.dict("os.environ", {"CODEX_THREAD_ID": ""}):
+                        with self.assertRaisesRegex(ValueError, "CODEX_THREAD_ID"):
+                            create_task(args)
 
     def test_show_task_reads_stored_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -275,6 +305,10 @@ class ScheduledPromptSkillTests(unittest.TestCase):
                 )
 
                 self.assertEqual(show_task("daily"), 0)
+                self.assertEqual(list_specs()[0].expected_thread_id, "")
+                task_dir("daily").rename(task_dir("other"))
+                with self.assertRaisesRegex(ValueError, "不匹配"):
+                    show_task("other")
 
 
 if __name__ == "__main__":

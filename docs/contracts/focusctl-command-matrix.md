@@ -304,13 +304,13 @@ Its `THREAD` column shows a short thread id plus the raw app-server
 
 | Command | Purpose | Type | Feishu counterpart |
 | --- | --- | --- | --- |
-| `focusctl [--instance <name>] prompt send --binding-id <binding_id> (--text <text> \| --text-file <file>) [--synthetic-source <label>] [--display-mode silent\|announce]` | Use the target instance control plane to synthetically start one new prompt turn on a binding | mutating | none; this is the local control-plane synthetic prompt entry |
+| `focusctl [--instance <name>] prompt send --binding-id <binding_id> [--expected-thread-id <id>] (--text <text> \| --text-file <file>) [--synthetic-source <label>] [--display-mode silent\|announce]` | Submit input to a binding with an optional [thread condition](scheduled-prompts.md) | mutating | none |
 
 Notes:
 
-- `prompt send` is **binding-scoped**, not thread-scoped.
+- `prompt send` targets a Feishu binding. With `--expected-thread-id`, the service requires that binding to still point to the specified thread.
 - Actual execution still goes through the normal running-turn / attach / interaction protections inside the service.
-- When the target binding is not writable, the command must fail closed with a refusal reason instead of silently queueing work.
+- If [queue admission](scheduled-prompts.md) succeeds, the CLI reports the queue position. Other write denials return a reason.
 
 ### 4.6 `thread`
 

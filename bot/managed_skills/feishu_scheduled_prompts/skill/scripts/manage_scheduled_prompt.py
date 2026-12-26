@@ -5,11 +5,10 @@ import json
 import os
 import pathlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 
 _TASK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -29,6 +28,7 @@ class ScheduledTaskSpec:
     synthetic_source: str
     display_mode: str
     created_at: str
+    expected_thread_id: str = ""  # Existing tasks follow their binding.
 
     @property
     def unit_name(self) -> str:
@@ -163,7 +163,7 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _shell_execstart(spec: ScheduledTaskSpec) -> str:
+def _execstart(spec: ScheduledTaskSpec) -> str:
     command = [
         _unit_scalar(spec.ctl_path, "ctl_path", allow_empty=False),
         "--instance",
@@ -179,7 +179,15 @@ def _shell_execstart(spec: ScheduledTaskSpec) -> str:
         "--display-mode",
         _unit_scalar(spec.display_mode, "display_mode", allow_empty=False),
     ]
-    return "/bin/sh -lc " + shlex.quote(" ".join(shlex.quote(part) for part in command))
+    if spec.expected_thread_id:
+        command.extend([
+            "--expected-thread-id",
+            _unit_scalar(spec.expected_thread_id, "expected_thread_id", allow_empty=False),
+        ])
+    # Pass argv directly. ':' disables environment expansion and '%%' escapes unit specifiers.
+    return ":" + " ".join(
+        json.dumps(arg, ensure_ascii=False).replace("%", "%%") for arg in command
+    )
 
 
 def render_service_unit(spec: ScheduledTaskSpec) -> str:
@@ -195,7 +203,7 @@ def render_service_unit(spec: ScheduledTaskSpec) -> str:
             "",
             "[Service]",
             "Type=oneshot",
-            f"ExecStart={_shell_execstart(spec)}",
+            f"ExecStart={_execstart(spec)}",
             "",
         ]
     )
@@ -225,39 +233,39 @@ def render_timer_unit(spec: ScheduledTaskSpec) -> str:
     )
 
 
-def save_spec(spec: ScheduledTaskSpec, *, prompt_text: str) -> None:
+def save_spec(spec: ScheduledTaskSpec, *, prompt_text: str, replace_existing: bool = False) -> None:
     normalized_task_id = normalize_task_id(spec.task_id)
+    prompt_file = prompt_path(normalized_task_id)
+    stored = replace(spec, task_id=normalized_task_id, prompt_file=str(prompt_file))
+    service = render_service_unit(stored)
+    timer = render_timer_unit(stored)
     root = scheduled_task_root()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(root, 0o700)
     directory = task_dir(normalized_task_id)
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        directory.mkdir(mode=0o700, exist_ok=replace_existing)
+    except FileExistsError as exc:
+        raise ValueError(f"当前用户已存在同名任务：{normalized_task_id}，请先 show 核对。") from exc
     os.chmod(directory, 0o700)
-    prompt_file = prompt_path(normalized_task_id)
     _write_text(prompt_file, prompt_text)
-    stored = ScheduledTaskSpec(
-        task_id=normalized_task_id,
-        instance=spec.instance,
-        binding_id=spec.binding_id,
-        on_calendar=spec.on_calendar,
-        description=spec.description,
-        prompt_file=str(prompt_file),
-        ctl_path=spec.ctl_path,
-        synthetic_source=spec.synthetic_source,
-        display_mode=spec.display_mode,
-        created_at=spec.created_at,
-    )
     _write_text(metadata_path(normalized_task_id), json.dumps(asdict(stored), ensure_ascii=False, indent=2) + "\n")
-    _write_text(service_unit_path(normalized_task_id), render_service_unit(stored))
-    _write_text(timer_unit_path(normalized_task_id), render_timer_unit(stored))
+    _write_text(service_unit_path(normalized_task_id), service)
+    _write_text(timer_unit_path(normalized_task_id), timer)
 
 
 def load_spec(task_id: str) -> ScheduledTaskSpec:
-    path = metadata_path(normalize_task_id(task_id))
+    task_id = normalize_task_id(task_id)
+    path = metadata_path(task_id)
     if not path.exists():
         raise ValueError(f"未找到 task：{task_id}")
     raw = json.loads(path.read_text(encoding="utf-8"))
-    return ScheduledTaskSpec(**raw)
+    if not isinstance(raw, dict) or raw.get("task_id") != task_id:
+        raise ValueError(f"任务元数据与目录不匹配：{task_id}")
+    try:
+        return ScheduledTaskSpec(**raw)
+    except TypeError as exc:
+        raise ValueError(f"任务元数据格式错误：{task_id}") from exc
 
 
 def list_specs() -> list[ScheduledTaskSpec]:
@@ -271,19 +279,26 @@ def list_specs() -> list[ScheduledTaskSpec]:
         meta = child / "task.json"
         if not meta.exists():
             continue
-        raw = json.loads(meta.read_text(encoding="utf-8"))
-        specs.append(ScheduledTaskSpec(**raw))
+        specs.append(load_spec(child.name))
     return specs
 
 
 def create_task(args: argparse.Namespace) -> int:
     task_id = normalize_task_id(args.task_id)
+    expected = ""
+    if not args.follow_binding:
+        expected = _unit_scalar(
+            args.thread_id if args.thread_id is not None else os.environ.get("CODEX_THREAD_ID", ""),
+            "--thread-id 或 CODEX_THREAD_ID",
+            allow_empty=False,
+        )
     ctl_path = detect_ctl_path(args.ctl_path)
     prompt_text = pathlib.Path(args.prompt_file).expanduser().read_text(encoding="utf-8")
     spec = ScheduledTaskSpec(
         task_id=task_id,
         instance=str(args.instance or "").strip(),
         binding_id=str(args.binding_id or "").strip(),
+        expected_thread_id=expected,
         on_calendar=_unit_scalar(args.on_calendar, "on_calendar", allow_empty=False),
         description=_unit_scalar(args.description, "description"),
         prompt_file="",
@@ -292,14 +307,23 @@ def create_task(args: argparse.Namespace) -> int:
         display_mode=str(args.display_mode or "silent").strip() or "silent",
         created_at=_utc_now_iso(),
     )
-    existed = service_unit_path(task_id).exists() or timer_unit_path(task_id).exists()
-    save_spec(spec, prompt_text=prompt_text)
+    existed = any(path.exists() for path in (task_dir(task_id), service_unit_path(task_id), timer_unit_path(task_id)))
+    if existed:
+        if not args.replace:
+            raise ValueError(f"当前用户已存在同名任务：{task_id}，请先 show 核对，再用 --replace 更新。")
+        previous = load_spec(task_id)
+        if (previous.instance, previous.binding_id, previous.expected_thread_id) != (
+            spec.instance, spec.binding_id, spec.expected_thread_id
+        ):
+            raise ValueError("同名任务的实例、绑定或目标线程不同，请使用新的 task id。")
+    save_spec(spec, prompt_text=prompt_text, replace_existing=existed)
     _run_systemctl("daemon-reload")
     _run_systemctl("enable", f"{spec.unit_name}.timer")
     _run_systemctl("restart" if existed else "start", f"{spec.unit_name}.timer")
     print(f"task: {task_id}")
     print(f"instance: {spec.instance}")
     print(f"binding: {spec.binding_id}")
+    print(f"target: {spec.expected_thread_id or 'follow-binding'}")
     print(f"on_calendar: {spec.on_calendar}")
     print(f"prompt_file: {prompt_path(task_id)}")
     print(f"service_unit: {service_unit_path(task_id)}")
@@ -313,7 +337,7 @@ def list_tasks() -> int:
     if not specs:
         print("当前没有已登记的 scheduled tasks。")
         return 0
-    print("TASK_ID\tINSTANCE\tBINDING\tON_CALENDAR\tDISPLAY\tDESCRIPTION")
+    print("TASK_ID\tINSTANCE\tBINDING\tTARGET\tON_CALENDAR\tDISPLAY\tDESCRIPTION")
     for spec in specs:
         print(
             "\t".join(
@@ -321,6 +345,7 @@ def list_tasks() -> int:
                     spec.task_id,
                     spec.instance,
                     spec.binding_id,
+                    spec.expected_thread_id or "follow-binding",
                     spec.on_calendar,
                     spec.display_mode,
                     spec.description or "-",
@@ -335,6 +360,7 @@ def show_task(task_id: str) -> int:
     print(f"task: {spec.task_id}")
     print(f"instance: {spec.instance}")
     print(f"binding: {spec.binding_id}")
+    print(f"target: {spec.expected_thread_id or 'follow-binding'}")
     print(f"on_calendar: {spec.on_calendar}")
     print(f"display_mode: {spec.display_mode}")
     print(f"synthetic_source: {spec.synthetic_source}")
@@ -389,6 +415,10 @@ def _build_parser() -> argparse.ArgumentParser:
     create.add_argument("--task-id", required=True)
     create.add_argument("--instance", required=True)
     create.add_argument("--binding-id", required=True)
+    target = create.add_mutually_exclusive_group()
+    target.add_argument("--thread-id", help="Pin this thread (default CODEX_THREAD_ID).")
+    target.add_argument("--follow-binding", action="store_true", help="Follow future thread switches.")
+    create.add_argument("--replace", action="store_true", help="Replace a same-target task after inspection.")
     create.add_argument("--on-calendar", required=True)
     create.add_argument("--prompt-file", required=True)
     create.add_argument("--description", default="")

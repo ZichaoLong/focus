@@ -274,6 +274,10 @@ def build_runtime_admin_parser() -> argparse.ArgumentParser:
         formatter_class=_HelpFormatter,
     )
     prompt_send.add_argument("--binding-id", required=True, help="目标 binding id。")
+    prompt_send.add_argument(
+        "--expected-thread-id",
+        help="仅在 binding 仍指向该线程时提交。未绑定或已切换时拒绝执行。",
+    )
     prompt_text_group = prompt_send.add_mutually_exclusive_group(required=True)
     prompt_text_group.add_argument("--text", help="要提交的 prompt 文本。")
     prompt_text_group.add_argument("--text-file", help="从本地 UTF-8 文本文件读取 prompt。")

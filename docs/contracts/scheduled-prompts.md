@@ -9,7 +9,7 @@ Feishu-bound thread at a future time".
 
 It covers three layers:
 
-- service control plane: `binding/submit-prompt`
+- service control plane: `binding/submit-prompt` and `binding/submit-prompt-if-current`
 - local CLI: `focusctl prompt send`
 - Linux `systemd --user` managed skill: `feishu-scheduled-prompts`
 
@@ -30,6 +30,13 @@ Explicitly out of scope today:
 - starting a second bare Codex backend to recover the same thread
 
 ## 2. `binding/submit-prompt`
+
+Pinned submissions use a distinct `binding/submit-prompt-if-current` method requiring a
+nonempty string `expected_thread_id`. Older services reject the unknown method so they
+cannot silently ignore the condition. Missing, unbound or switched targets reject without
+creating a thread. Recheck at admission, resume and send. Section 6 still governs enqueue
+and dequeue. Never fall back to unguarded submission. Thread creation below applies only
+to the ordinary binding-following method.
 
 The control plane exposes:
 
@@ -78,11 +85,11 @@ Return contract:
 
 The local CLI exposes:
 
-- `focusctl [--instance <name>] prompt send --binding-id <binding_id> (--text <text> | --text-file <file>)`
+- `focusctl [--instance <name>] prompt send --binding-id <binding_id> [--expected-thread-id <id>] (--text <text> | --text-file <file>)`
 
 Its contract:
 
-- this is the formal local entry for `binding/submit-prompt`
+- `--expected-thread-id` selects the pinned method. Omitting it selects `binding/submit-prompt`.
 - the default is `display_mode=silent`
 - it may additionally accept:
   - `--synthetic-source`
@@ -116,6 +123,12 @@ Only two modes exist today:
 There is no more complex message choreography contract yet.
 
 ## 5. `feishu-scheduled-prompts` skill
+
+New tasks pin `CODEX_THREAD_ID` or an explicit `create --thread-id <id>`. Without either,
+creation requires `--follow-binding`. Legacy tasks without a target still follow the binding
+across switches and can create a thread when unbound. List and show identify the target.
+Task IDs span all workspaces and instances of one OS user. A collision requires inspection
+and explicit `--replace` with the same instance, binding and target.
 
 The repository now ships one Linux-only managed skill:
 
@@ -182,8 +195,7 @@ The following are normative:
    writer denial, a start response, or its returned `turn.id` does not establish
    continuity
 4. there is no automatic cross-instance live-runtime takeover
-5. the Linux skill is only a scheduling shell; the real execution surface
-   remains `binding/submit-prompt`
+5. the Linux skill schedules execution through the service admission in section 2
 6. `display_mode=announce` follows upstream acceptance of the `turn/start`
    submission. It is never advance admission evidence or a reason to announce
    before that acceptance
@@ -304,3 +316,13 @@ Therefore:
 
 If a future cross-platform scheduler product surface is added, this document
 must change with the code.
+
+### 7.1 Assessment of Web scheduling
+
+[Scheduled tasks](https://learn.chatgpt.com/docs/automations) support existing chats.
+Codex 0.180.0 [labels inputs from external schedulers](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/README.md#delivered-prompts-in-turn-summaries).
+Its [RPC inventory](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/common.rs)
+offers no general task management interface to Focus. Keep the Linux Feishu timer. Independent
+Web scheduling would need instance and thread identity, unattended admission, interaction
+ownership, cancellation and replay prevention across restarts. A timer without frontend identity
+cannot borrow a Web session, start a bare Codex process or bypass the shared backend.

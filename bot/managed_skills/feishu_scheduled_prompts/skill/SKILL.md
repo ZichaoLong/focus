@@ -9,7 +9,7 @@ Use this skill when the user wants:
 
 - "tomorrow morning continue this thread"
 - "every trading day at 15:25 send a market recap into this Feishu chat"
-- "list / remove / run now the scheduled tasks for this workspace"
+- "list / remove / run now my scheduled Feishu tasks on this machine"
 
 This skill is intentionally narrow:
 
@@ -53,17 +53,21 @@ fi
 Run helper commands from this skill directory, or replace
 `scripts/manage_scheduled_prompt.py` with its absolute path.
 
-Workflow:
+Task IDs and timers are shared by all workspaces of this OS user. For list,
+show, remove or run-now, go directly to step 7. Check the instance, binding
+and target with show before modifying or running an existing task.
+
+To create a task:
 
 1. Confirm you are in a Codex turn with `CODEX_THREAD_ID` available.
-2. Resolve the current thread's attached Feishu binding:
-   - run `"$CTL" thread bindings --thread-id "$CODEX_THREAD_ID"`
+2. Resolve the owning instance for that thread.
+   - Use `"$CTL" thread status --thread-id "$CODEX_THREAD_ID"` and read `live runtime owner`.
+   - If the owner is unclear, confirm the instance with the user.
+3. Resolve the current thread's attached Feishu binding on that instance.
+   - run `"$CTL" --instance "<instance-name>" thread bindings --thread-id "$CODEX_THREAD_ID"`
    - if there is exactly one `[attached]` binding, use it
    - if there are zero attached bindings, stop and tell the user there is no attached Feishu chat to receive scheduled output
    - if there are multiple attached bindings, ask the user which one should receive the scheduled task
-3. Resolve the owning instance for that thread:
-   - prefer `"$CTL" thread status --thread-id "$CODEX_THREAD_ID"` and read `live runtime owner`
-   - if the owner is `none`, ask the user which instance should own future scheduled execution
 4. Convert the user's desired time into a concrete `systemd` `OnCalendar=` expression.
 5. Write the scheduled prompt to a UTF-8 text file. For recurring tasks, include
    the task id, the exact completion condition, and the exact cleanup command
@@ -75,6 +79,7 @@ Workflow:
      --task-id "<short-stable-id>" \
      --instance "<instance-name>" \
      --binding-id "<binding-id>" \
+     --thread-id "$CODEX_THREAD_ID" \
      --on-calendar "<systemd OnCalendar expression>" \
      --ctl-path "$CTL" \
      --prompt-file "<utf8-text-file>"
@@ -91,13 +96,19 @@ Workflow:
 
 Rules:
 
-- Prefer `--prompt-file` over inline prompt text when the prompt is more than one short sentence.
+- Pin the current thread by default. A switch or unbound chat must stop delivery.
+  Use `--follow-binding` in place of `--thread-id` only if the user explicitly
+  wants to follow the chat across switches. Legacy tasks follow the binding.
+  Never retry a rejected pinned submission without its thread check.
+- Inspect an existing task before using `--replace` for an intended same-target
+  update. Choose a new ID for a different target.
+- Keep the input prompt file private (0600) and remove any temporary copy after use.
 - Keep task ids short, ASCII, and stable, for example `ashare-close-recap`.
 - Default to `--synthetic-source schedule` and `--display-mode silent` unless the user explicitly wants a short announcement **after** the scheduled prompt has successfully started. `announce` never posts for a refused, failed, unknown, or merely queued submission.
 - Treat helper failures as authoritative. Do not paper over `systemctl --user` or control-plane errors.
 - Do not try to auto-pick a binding when multiple attached bindings exist.
-- One-shot tasks should use an absolute `OnCalendar=` timestamp when practical,
-  for example `2026-06-29 23:00:00`.
+- Use an absolute future `OnCalendar=` timestamp for one-shot tasks when practical.
+  Verify the next occurrence and time zone with `systemd-analyze calendar`.
 - Recurring tasks must have a stop strategy. Use self-removal, deterministic
   cleanup, or both.
 - For recurring self-removal, put the concrete removal command in the scheduled
@@ -114,6 +125,6 @@ Rules:
 When reporting back, include:
 
 - the task id
-- the target binding id
+- the instance, binding id and pinned thread id or explicit follow-binding mode
 - the `OnCalendar` expression
 - whether it was created, updated, removed, listed, or run immediately

@@ -581,7 +581,8 @@ class PromptTurnEntryController:
                     reason_code=attach_check.reason_code,
                 )
         try:
-            thread_id = self.ensure_thread(sender_id, chat_id, message_id=message_id)
+            # A guarded submission must never create a replacement thread.
+            thread_id = expected_root or self.ensure_thread(sender_id, chat_id, message_id=message_id)
         except Exception as exc:
             return failure.pre_owner(
                 exc,

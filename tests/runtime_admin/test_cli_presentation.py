@@ -36,6 +36,15 @@ class RuntimeAdminCliPresentationTests(unittest.TestCase):
             offset = start + len(cell)
         return starts
 
+    def test_pinned_prompt_uses_distinct_method_and_rejects_blank_target(self) -> None:
+        with patch("bot.runtime_admin.cli._request", return_value={"binding_id": "group:c"}) as request:
+            with self.assertRaises(ValueError):
+                _send_binding_prompt(Path("/tmp/instance-data"), binding_id="group:c", text="go", expected_thread_id=" ")
+            request.assert_not_called()
+            _send_binding_prompt(Path("/tmp/instance-data"), binding_id="group:c", text="go", expected_thread_id="thread-a")
+            self.assertEqual(request.call_args.args[1], "binding/submit-prompt-if-current")
+            self.assertEqual(request.call_args.args[2]["expected_thread_id"], "thread-a")
+
     def test_send_binding_prompt_reports_denial(self) -> None:
         stdout = io.StringIO()
         snapshot = {

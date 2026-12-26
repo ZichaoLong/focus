@@ -264,7 +264,7 @@ focusctl binding list
 focusctl image send --thread-id <thread_id> --path ./diagram.png
 ```
 
-- `focusctl prompt send --binding-id ...` 可向某个既有 Feishu 会话合成发起一轮 prompt；若不同会话各自绑定到不同 thread，它也可作为多个 thread 之间显式协作的控制面入口。
+- `focusctl prompt send --binding-id ...` 向既有飞书会话提交输入。加 `--expected-thread-id <id>` 可固定目标，线程已切换或解绑时会拒绝执行。
 - `/goal` 用于查看或管理当前 thread 的 goal；常用形态包括 `/goal`、`/goal text`、`/goal set <objective>`、`/goal pause`、`/goal resume`、`/goal clear`。本地查看或排障时，可配合 `focusctl thread goal --thread-name <name>` 一起用。如需让机器人帮助生成 goal 主句，可先用 `/last text` 获取当前会话最近的权威终态文本，方便在手机侧复制后再整理成主句。
 - `focusctl image send` 是 thread-scoped 动作：在 Codex turn 内可依赖自动注入的 `CODEX_THREAD_ID` 把图片发回当前 thread；若目标不是当前 thread，则必须显式提供 `--thread-id` 或 `--thread-name`。
 - 若在 Codex turn 中已经有本地图片文件，可用 `feishu-send-image` skill 调 `focusctl image send`，把图片发回当前 thread 当前 attached 的飞书会话；这个 skill 不负责跨 thread / 手动选目标。
@@ -284,6 +284,11 @@ focusctl skill uninstall feishu-send-image
 
 各命令可选填单个技能名。省略时安装全部、检查全部，更新和卸载仅针对受管安装。
 旧标记显示为 `legacy`，更新或卸载前请检查并备份手工改动。新版标记会检测本地内容变化。
+
+`feishu-scheduled-prompts` 仅支持 Linux 的 `systemd --user`。新任务默认固定创建时的线程，
+需要跟随会话切换时显式使用 `--follow-binding`。旧任务仍跟随会话。任务 ID 在同一系统用户的
+所有工作区共享，更新前用 `show` 核对目标。卸载技能不会删除已登记的定时器。如果旧任务的清理命令
+引用本仓库原先自带的技能脚本，请在原目录安装该技能以保留路径。详见[定时任务合同](docs/contracts/scheduled-prompts.zh-CN.md)。
 
 ## 多实例
 

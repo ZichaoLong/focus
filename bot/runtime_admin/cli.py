@@ -584,22 +584,27 @@ def _send_binding_prompt(
     *,
     binding_id: str,
     text: str,
+    expected_thread_id: str | None = None,
     actor_open_id: str = "",
     synthetic_source: str = "",
     display_mode: str = "silent",
     instance_name: str = "",
 ) -> int:
-    result = _request(
-        data_dir,
-        "binding/submit-prompt",
-        {
-            "binding_id": binding_id,
-            "text": text,
-            "actor_open_id": actor_open_id,
-            "synthetic_source": synthetic_source,
-            "display_mode": display_mode,
-        },
-    )
+    params = {
+        "binding_id": binding_id,
+        "text": text,
+        "actor_open_id": actor_open_id,
+        "synthetic_source": synthetic_source,
+        "display_mode": display_mode,
+    }
+    method = "binding/submit-prompt"
+    if expected_thread_id is not None:
+        if not expected_thread_id.strip():
+            raise ValueError("--expected-thread-id 不能为空。")
+        # Older daemons ignore unknown parameters on the original method.
+        method = "binding/submit-prompt-if-current"
+        params["expected_thread_id"] = expected_thread_id.strip()
+    result = _request(data_dir, method, params)
     if instance_name:
         print(f"instance: {instance_name}")
     print(f"binding: {result['binding_id']}")
@@ -1397,6 +1402,7 @@ def main(argv: list[str] | None = None) -> None:
                 _send_binding_prompt(
                     data_dir,
                     binding_id=args.binding_id,
+                    expected_thread_id=args.expected_thread_id,
                     text=cli_inputs.prompt_text_from_args(args),
                     actor_open_id=args.actor_open_id,
                     synthetic_source=args.synthetic_source,

@@ -757,6 +757,7 @@ class RuntimeAdminApplication:
                 "service/attach",
                 "binding/attach",
                 "binding/submit-prompt",
+                "binding/submit-prompt-if-current",
                 "thread/attach",
                 "thread/send-image",
             }

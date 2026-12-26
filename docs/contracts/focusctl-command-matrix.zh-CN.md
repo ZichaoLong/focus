@@ -262,13 +262,13 @@ binding-local `current_thread_title`，也不会显示 thread preview。
 
 | 命令 | 作用 | 类型 | 飞书对应 |
 | --- | --- | --- | --- |
-| `focusctl [--instance <name>] prompt send --binding-id <binding_id> (--text <text> \| --text-file <file>) [--synthetic-source <label>] [--display-mode silent\|announce]` | 通过目标实例的 control plane，向某个 binding 合成发起一轮新的 prompt turn | 变更 | 无；这是本地 control-plane synthetic prompt 入口 |
+| `focusctl [--instance <name>] prompt send --binding-id <binding_id> [--expected-thread-id <id>] (--text <text> \| --text-file <file>) [--synthetic-source <label>] [--display-mode silent\|announce]` | 通过目标实例向某个 binding 提交输入，可[限制为指定线程](scheduled-prompts.zh-CN.md) | 变更 | 无 |
 
 说明：
 
-- `prompt send` 是 **binding-scoped**，不是 thread-scoped。
+- `prompt send` 以飞书会话为目标。指定 `--expected-thread-id` 时，服务要求该会话仍绑定指定线程。
 - 真正执行仍会经过当前服务内的 running-turn / attach / interaction 等保护。
-- 目标 binding 当前不可写时，命令必须 fail-closed 返回拒绝原因，而不是静默排队。
+- 符合[队列准入规则](scheduled-prompts.zh-CN.md)时报告队列位置。其他不可写情况返回拒绝原因。
 
 ### 4.6 `thread`
 

@@ -164,8 +164,8 @@ class RuntimeAdminControlRouter:
                 method=method,
             )
             return self._ports.binding.attach(parse_binding_id(binding_id))
-        if method == "binding/submit-prompt":
-            return self._submit_binding_prompt(params)
+        if method in {"binding/submit-prompt", "binding/submit-prompt-if-current"}:
+            return self._submit_binding_prompt(method, params)
         if method == "binding/detach":
             binding_id = self._required_text(
                 params,
@@ -291,8 +291,15 @@ class RuntimeAdminControlRouter:
             "operator_status": ports.operational_status(),
         }
 
-    def _submit_binding_prompt(self, params: dict[str, Any]) -> dict[str, Any]:
-        method = "binding/submit-prompt"
+    def _submit_binding_prompt(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        expected = ""
+        if method == "binding/submit-prompt-if-current":
+            value = params.get("expected_thread_id")
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{method} 需要非空字符串 expected_thread_id。")
+            expected = value.strip()
+        elif "expected_thread_id" in params:
+            raise ValueError("固定线程请使用 binding/submit-prompt-if-current。")
         binding_id = self._required_text(
             params,
             "binding_id",
@@ -314,6 +321,7 @@ class RuntimeAdminControlRouter:
                 input_items.append(dict(item))
         return self._ports.binding.submit_prompt(
             parse_binding_id(binding_id),
+            expected_thread_id=expected,
             text=str(params.get("text", "") or ""),
             actor_open_id=str(params.get("actor_open_id", "") or ""),
             input_items=input_items,

@@ -166,6 +166,7 @@ def test_disabled_instance_does_not_take_app_lease_or_revive_records(
             ("service/attach", {}),
             ("binding/attach", {"binding_id": format_binding_id(binding)}),
             ("binding/submit-prompt", {}),
+            ("binding/submit-prompt-if-current", {}),
             ("thread/attach", {}),
             ("thread/send-image", {}),
             ("binding/list", {"refresh_names": True}),
