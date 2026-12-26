@@ -24,6 +24,8 @@ Codex 后端，查看和继续同一线程。Web 默认开启，飞书按需启�
 | `focusd` | 后台服务入口 | 由系统服务管理器调用，通常不手敲 |
 
 定位实现、修改源码及发布 Focus 的步骤见[仓库开发与验证规范](docs/architecture/development-navigation.zh-CN.md)。
+需要换线程时，按[交接清单](docs/architecture/development-navigation.zh-CN.md#82-收尾与跨线程交接)保留摘要，
+在新线程使用 `$develop-focus 接续以下任务` 并附上摘要或活动台账路径。
 
 ## 快速开始
 

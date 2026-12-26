@@ -37,6 +37,21 @@ For upstream behavior, check the official protocol or pinned source first.
 Use a task-local, read-only upstream checkout by default and preserve existing
 differences. Cite upstream source in durable documents with its full 40-character commit SHA.
 
+### 1.2 Starting or resuming in a new thread
+
+1. Read the current request for goals, exclusions, authorized stages and stop conditions.
+   Record the checkout root, branch, `git rev-parse HEAD` and `git status --short --branch`.
+   Distinguish existing edits from the paths this task owns.
+2. For a continuation, read the supplied handoff or the one explicitly active task ledger.
+   A handoff cannot expand authority. If missing, reconstruct verifiable progress from the
+   request, Git and formal contracts without searching historical ledgers.
+3. Compare the baseline with HEAD, staged, unstaged and untracked files. Preserve others'
+   work and revisit changed owners and direct consumers. Reuse evidence only where source,
+   environment and scope still match. If a conflict needs a decision, continue independent work.
+4. After interruption, read back jobs, commits, branches or releases by their identifiers.
+   Follow existing runs. Never blindly replay a push, publication or other external action
+   with an unknown outcome. Locate the next work under section 4.
+
 ## 2. Fact Roles and Precedence
 
 | Content | Authority | Navigation role |
@@ -244,3 +259,23 @@ artifact and its provenance under the product contract and report the publicatio
 receipt. Read back remote state before deciding whether to retry an uncertain
 publication. Report verified stages, remaining material gaps and any decision needed.
 [Server artifact publication](../contracts/install-artifact-delivery.md#6-build-and-publication-are-separate-actions) · [Android publisher procedure](../../mobile/README.md#android-发布者流程)
+
+### 8.2 Closing and handing off to another thread
+
+Check deliverables against the requested stages, final diff and external results. On completion
+report outcomes, verification and residual risk. When paused, blocked or switching threads,
+include a portable handoff in the reply with the applicable fields below.
+
+| Field | Handoff |
+| --- | --- |
+| Task | Goals, exclusions, authorized stages, stop conditions and latest user corrections |
+| Baseline and progress | Checkout, branch, starting and current SHAs, completed work, decisions and reasons |
+| Workspace | Pre-existing edits, committed and uncommitted paths, work to preserve, contract and test entry points |
+| Verification and external actions | Commands, environment, outcomes, missing checks and reasons, live job IDs, receipts or pending read-backs |
+| Continuation | Remaining work, risks, open decisions, next fact to verify and concrete action |
+
+Routine work and read-only inspections hand off in the reply. For explicitly governed work with
+write authority, designate one ledger under `docs/_work/`. Update it at milestones, pauses and
+takeovers, and name it in the summary. Mark it closed on completion and capture durable conclusions
+in contracts, code and tests. Omit secrets, authentication links and raw user data. Start a new thread
+with `$develop-focus resume this task` plus the summary or active ledger path and follow section 1.2.
