@@ -267,7 +267,7 @@ focusctl image send --thread-id <thread_id> --path ./diagram.png
 - `focusctl prompt send --binding-id ...` 向既有飞书会话提交输入。加 `--expected-thread-id <id>` 可固定目标，线程已切换或解绑时会拒绝执行。
 - `/goal` 用于查看或管理当前 thread 的 goal；常用形态包括 `/goal`、`/goal text`、`/goal set <objective>`、`/goal pause`、`/goal resume`、`/goal clear`。本地查看或排障时，可配合 `focusctl thread goal --thread-name <name>` 一起用。如需让机器人帮助生成 goal 主句，可先用 `/last text` 获取当前会话最近的权威终态文本，方便在手机侧复制后再整理成主句。
 - `focusctl image send` 是 thread-scoped 动作：在 Codex turn 内可依赖自动注入的 `CODEX_THREAD_ID` 把图片发回当前 thread；若目标不是当前 thread，则必须显式提供 `--thread-id` 或 `--thread-name`。
-- 若在 Codex turn 中已经有本地图片文件，可用 `feishu-send-image` skill 调 `focusctl image send`，把图片发回当前 thread 当前 attached 的飞书会话；这个 skill 不负责跨 thread / 手动选目标。
+- `feishu-send-image` 会把指定文件发给当前线程上**所有已附着的飞书会话**。发送前核对接收范围，部分成功时避免直接重试。Codex 生成的图片会在本轮结束时尝试自动投递，详见[图片投递规则](docs/decisions/feishu-output-images.zh-CN.md)。
 
 ### 可选安装飞书技能
 

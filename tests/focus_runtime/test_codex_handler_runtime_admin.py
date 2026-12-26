@@ -400,6 +400,36 @@ class CodexHandlerRuntimeAdminTests(CodexHandlerHarness):
         self.assertEqual(sorted(handler._adapter.unsubscribe_thread_calls), ["thread-a", "thread-b"])
         self.assertEqual(handler._chat_binding_store.load_all(), {})
 
+    def test_explicit_send_satisfies_later_image_item_in_the_same_active_turn(self) -> None:
+        tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tempdir.cleanup)
+        data_dir = pathlib.Path(tempdir.name)
+        handler, bot = self._make_handler(data_dir=data_dir)
+        _reg(handler, bot)
+        thread = ThreadSummary(
+            thread_id="current", cwd="/tmp/project", name="demo", preview="",
+            created_at=0, updated_at=0, source="appServer", status="idle",
+        )
+        _bind_authoritative_thread(handler, "ou_user", "c1", thread)
+        state = _runtime_state(handler, "ou_user", "c1")
+        state["running"] = True
+        state["current_turn_id"] = "turn-1"
+        image = data_dir / "image.png"
+        image.write_bytes(b"png")
+        bot.upload_image = lambda path: "key"
+        bot.send_image_by_key = lambda chat, key: "msg"
+        bot.reply_local_image = lambda *a, **k: self.fail("duplicate image")
+        result = control_request(
+            data_dir, "thread/send-image", {"thread_id": "current", "local_path": str(image)}
+        )
+        self.assertTrue(result["fully_delivered"])
+        item = {"type": "imageGeneration", "id": "img-1", "savedPath": str(image)}
+        snapshot = ThreadSnapshot(summary=thread, turns=[{"id": "turn-1", "items": [item]}])
+        self.assertEqual(handler._deliver_generated_images_from_snapshot(
+            sender_id="ou_user", chat_id="c1", thread_id="current", snapshot=snapshot,
+        ), 0)
+        self.assertEqual(handler._generated_image_delivery_store.list_all()[0].message_id, "msg")
+
     def test_service_control_plane_binding_submit_prompt_starts_synthetic_turn(self) -> None:
         tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(tempdir.cleanup)

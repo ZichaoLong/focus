@@ -217,7 +217,7 @@ from bot.thread_runtime_authority import (
     ThreadRuntimeAuthority,
 )
 from bot.thread_access_policy import ThreadAccessPolicy
-from bot.thread_image_delivery import ThreadImageDeliveryController
+from bot.thread_image_delivery import ExplicitImageReceipts, ThreadImageDeliveryController
 from bot.turn_execution_coordinator import TurnExecutionCoordinator
 from bot.runtime_loop import RuntimeLoop, RuntimeLoopClosedError
 from bot.platform_paths import default_data_root, default_working_dir
@@ -436,7 +436,9 @@ class FocusRuntime:
         )
         self._execution_output = execution_output
         self._generated_image_delivery_store = GeneratedImageDeliveryStore(self._data_dir)
+        image_receipts = ExplicitImageReceipts()
         self._generated_image_delivery = GeneratedImageDeliveryController(
+            receipts=image_receipts,
             store=self._generated_image_delivery_store,
             reply_local_image=lambda chat_id, local_path, parent_message_id, reply_in_thread: feishu_platform.bot.reply_local_image(
                 chat_id,
@@ -446,6 +448,7 @@ class FocusRuntime:
             ),
         )
         self._thread_image_delivery = ThreadImageDeliveryController(
+            receipts=image_receipts,
             upload_image=lambda local_path: feishu_platform.bot.upload_image(local_path),
             send_image_by_key=lambda chat_id, image_key: feishu_platform.bot.send_image_by_key(chat_id, image_key),
         )

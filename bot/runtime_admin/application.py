@@ -581,10 +581,14 @@ class RuntimeAdminApplication:
                     normalized_thread_id
                 )
             )
+            active_turns = self._binding_application.active_image_turns_locked(
+                attached_bindings, normalized_thread_id
+            )
         result = self._thread_image_delivery.deliver_local_image(
             thread_id=normalized_thread_id,
             local_path=local_path,
             attached_bindings=attached_bindings,
+            active_turns=active_turns,
         )
         effective_summary = summary
         if effective_summary is None:

@@ -340,6 +340,8 @@ binding-local `current_thread_title`，也不会显示 thread preview。
 | --- | --- | --- | --- |
 | `focusctl [--instance <name>] image send --path <file> [--thread-id <id> \| --thread-name <name>]` | 把一张本地图片发送到目标 thread 当前所有 attached 的 Feishu bindings | 变更 | 无；这是本地控制面显式动作 |
 
+在多实例环境使用同一 `--instance` 检查接收范围和发送。生成图片自动投递与重复发送边界见[出站图片规则](../decisions/feishu-output-images.zh-CN.md)。
+
 ### 4.8 `web`
 
 | 命令 | 作用 | 类型 | 飞书对应 |

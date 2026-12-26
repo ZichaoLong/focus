@@ -376,6 +376,10 @@
         {
           "path": "bot/feishu_active_observer.py",
           "symbol": "FeishuActiveObserverController.present_execution"
+        },
+        {
+          "path": "bot/runtime_admin/application.py",
+          "symbol": "RuntimeAdminApplication.send_image_to_thread_attached_bindings"
         }
       ],
       "owner": [
@@ -434,6 +438,18 @@
         {
           "path": "bot/binding_execution_runtime.py",
           "symbol": "BindingExecutionRuntimeTransitions"
+        },
+        {
+          "path": "bot/generated_image_delivery.py",
+          "symbol": "GeneratedImageDeliveryController"
+        },
+        {
+          "path": "bot/thread_image_delivery.py",
+          "symbol": "ThreadImageDeliveryController"
+        },
+        {
+          "path": "bot/stores/generated_image_delivery_store.py",
+          "symbol": "GeneratedImageDeliveryStore"
         }
       ],
       "contract": [
@@ -448,6 +464,18 @@
         {
           "path": "docs/contracts/feishu-thread-lifecycle.zh-CN.md",
           "heading": "5.5 执行卡片锚点合同"
+        },
+        {
+          "path": "docs/decisions/feishu-output-images.zh-CN.md",
+          "heading": "2. 显式发送本地图片"
+        },
+        {
+          "path": "docs/decisions/feishu-output-images.zh-CN.md",
+          "heading": "3. 生成图片的终态投递"
+        },
+        {
+          "path": "docs/decisions/feishu-output-images.zh-CN.md",
+          "heading": "4. 去重与恢复"
         }
       ],
       "focused-test": [
@@ -468,7 +496,9 @@
             "tests/test_feishu_execution_finalization_controller.py",
             "tests/test_terminal_execution_page_reconciliation.py",
             "tests/test_terminal_reply_evidence.py",
-            "tests/test_turn_execution_coordinator.py"
+            "tests/test_turn_execution_coordinator.py",
+            "tests/test_generated_image_delivery.py",
+            "tests/test_thread_image_delivery.py"
           ]
         }
       ],

@@ -326,6 +326,19 @@ class RuntimeAdminBindingApplication:
     ) -> list[ChatBindingKey]:
         return self._binding_runtime.attached_bindings_for_thread_locked(thread_id)
 
+    def active_image_turns_locked(
+        self, bindings: tuple[ChatBindingKey, ...], thread_id: str,
+    ) -> dict[ChatBindingKey, str]:
+        turns = {}
+        for binding in bindings:
+            session = self._binding_runtime.resident_session_snapshot_locked(binding)
+            if (
+                session and session.current_thread_id == thread_id
+                and session.execution.running and session.execution.current_turn_id
+            ):
+                turns[binding] = session.execution.current_turn_id
+        return turns
+
     def interaction_owner_snapshot_locked(
         self,
         thread_id: str,

@@ -388,6 +388,9 @@ Implementation note:
 | --- | --- | --- | --- |
 | `focusctl [--instance <name>] image send --path <file> [--thread-id <id> \| --thread-name <name>]` | Send one local image file to all currently attached Feishu bindings on the target thread | mutating | none; this is a local control-plane action |
 
+With multiple instances, use the same `--instance` to check recipients and to send.
+See [outbound images](../decisions/feishu-output-images.md) for automatic delivery and duplicate handling.
+
 ### 4.8 `web`
 
 | Command | Purpose | Type | Feishu counterpart |
