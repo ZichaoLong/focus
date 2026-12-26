@@ -256,6 +256,29 @@ def decode_request_connection_generation(body: dict[str, Any]) -> int:
     return value
 
 
+def _batch_thread_id(value: object) -> bool:
+    return isinstance(value, str) and is_exact_text(value) and value.isprintable() and len(value) <= 256
+
+
+def decode_archived_batch(body: dict[str, Any]) -> tuple[str, tuple[str, ...]]:
+    ids = body.get("thread_ids")
+    if (set(body) != {"operation", "thread_ids"} or body["operation"] not in ("delete", "unarchive")
+            or not isinstance(ids, list) or not ids or not all(map(_batch_thread_id, ids))
+            or len(set(ids)) != len(ids)):
+        raise WebRuntimeError("Invalid archive selection.", code="invalid_archived_batch")
+    return body["operation"], tuple(ids)
+
+
+def decode_archived_batch_step(body: dict[str, Any]) -> dict[str, str]:
+    if (set(body) != {"operation", "thread_id", "token", "confirmation"}
+            or body["operation"] not in ("delete", "unarchive")
+            or not _batch_thread_id(body["thread_id"])
+            or not isinstance(body["token"], str) or not re.fullmatch("[0-9a-f]{48}", body["token"])
+            or not isinstance(body["confirmation"], str) or len(body["confirmation"]) > 64):
+        raise WebRuntimeError("Invalid archive step.", code="invalid_archived_batch")
+    return body
+
+
 def decode_backend_reset_request(body: dict[str, Any]) -> tuple[bool, int]:
     """Decode the complete destructive Web reset request without coercion."""
 

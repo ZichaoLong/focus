@@ -15,6 +15,8 @@ import type {
   FocusGatewayErrorBody,
   FocusInstalledBuildIdentity,
   FocusLifecycleResult,
+  FocusArchivedBatch,
+  FocusArchivedBatchStep,
   FocusLifecycleVerification,
   FocusLifecycleVerificationResult,
   FocusMeta,
@@ -1300,6 +1302,40 @@ export const decodeFocusLifecycleResult: FocusHttpDecoder<FocusLifecycleResult> 
   }
   if (!optional(value, 'cleared_binding_ids', isStringArray)) return null;
   return value as unknown as FocusLifecycleResult;
+};
+
+const BATCH_TOKEN = new RegExp('^[a-f0-9]{48}$', 'u');
+function batchToken(value: unknown): value is string {
+  return typeof value === 'string' && BATCH_TOKEN.test(value);
+}
+
+export const decodeFocusArchivedBatch: FocusHttpDecoder<FocusArchivedBatch> = (value) => {
+  if (!isRequiredRecord('archived_batch', value) || !hasExactRequiredFields('archived_batch', value)
+    || !isFocusWebWireEnum('archived_batch_operation', value.operation)
+    || !isStringArray(value.thread_ids) || !value.thread_ids.every(isNonEmptyTrimmedString)
+    || value.thread_ids.length < (value.operation === 'delete' ? 2 : 1)
+    || new Set(value.thread_ids).size !== value.thread_ids.length || !batchToken(value.token)) return null;
+  return { operation: value.operation, thread_ids: value.thread_ids, token: value.token };
+};
+
+export const decodeFocusArchivedBatchStep: FocusHttpDecoder<FocusArchivedBatchStep> = (value) => {
+  if (!isRequiredRecord('archived_batch_step', value) || !hasExactRequiredFields('archived_batch_step', value)
+    || !isFocusWebWireEnum('archived_batch_operation', value.operation)
+    || !isFocusWebWireEnum('archived_batch_status', value.status)
+    || !isNonEmptyTrimmedString(value.thread_id) || typeof value.message !== 'string'
+    || typeof value.next_token !== 'string' || typeof value.next_thread_id !== 'string') return null;
+  const { status, operation, thread_id, next_token, next_thread_id, message } = value;
+  if (next_token || next_thread_id) {
+    if (!batchToken(next_token) || !isNonEmptyTrimmedString(next_thread_id)
+      || next_thread_id === thread_id || status === 'unknown') return null;
+  }
+  const result = decodeFocusLifecycleResult(value.result);
+  if (value.result === null) {
+    if (!message.trim() || (status !== 'skipped' && status !== 'failed')) return null;
+  } else if (!result || result.thread_id !== thread_id || status === 'skipped'
+    || (status === 'blocked' && operation !== 'delete')
+    || result.upstream_outcome !== (status === 'blocked' || status === 'failed' ? 'error' : status)) return null;
+  return { status, operation, thread_id, result, message, next_token, next_thread_id };
 };
 
 export const decodeFocusRequestResponseResult:

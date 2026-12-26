@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Final, Mapping, TypeVar
 
 
-FOCUS_WEB_WIRE_VERSION: Final = 45
+FOCUS_WEB_WIRE_VERSION: Final = 46
 FOCUS_WEB_RUNTIME_NOTICE_FIELD_LIMIT_BYTES: Final = 16 * 1024
 _NAME_RE = re.compile(r"\A[a-z][a-z0-9_]*\Z")
 _PATH_PARAMETER_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
@@ -356,6 +356,8 @@ FOCUS_WEB_ENDPOINTS: Final = (
         "/api/threads/{thread_id}/goal",
         "_handle_clear_goal",
     ),
+    FocusWebEndpointSpec("archived_batch", "POST", "/api/archived-batch", "_handle_archived_batch"),
+    FocusWebEndpointSpec("archived_batch_step", "POST", "/api/archived-batch/step", "_handle_archived_batch_step"),
     FocusWebEndpointSpec(
         "thread_archive",
         "POST",
@@ -410,6 +412,7 @@ FOCUS_WEB_SESSION_ACTIVITY_ENDPOINT_NAMES: Final = frozenset(
         "thread_archive",
         "thread_unarchive",
         "thread_delete",
+        "archived_batch_step",
         "request_respond",
         "mobile_android_check",
         "update_prepare_latest",
@@ -424,6 +427,7 @@ _FOCUS_WEB_NON_RENEWING_MUTATION_ENDPOINT_NAMES: Final = frozenset(
     {
         'prompt_timing_sync',
         'mobile_record_status',
+        "archived_batch",
         "auth_bootstrap",
         "auth_logout",
         "client_register",
@@ -518,6 +522,8 @@ FOCUS_WEB_ENUMS: Final = (
         "effect_observed user_discard retry_opened",
     ),
     _enum("lifecycle_upstream_outcome", "success error unknown"),
+    _enum("archived_batch_operation", "unarchive delete"),
+    _enum("archived_batch_status", "success blocked failed skipped unknown"),
     _enum("lifecycle_cleanup", "complete incomplete skipped"),
     _enum("stream_delta_kind", "text thinking thinking_separator tool_output plan"),
     _enum("task_state", "run done fail pending"),
@@ -866,6 +872,12 @@ FOCUS_WEB_RECORDS: Final = (
         "goal_result",
         "FocusGoalResult",
         "runtime_epoch revision thread_id goal",
+    ),
+    _record("archived_batch", "FocusArchivedBatch", "operation thread_ids token", "operation:archived_batch_operation"),
+    _record(
+        "archived_batch_step", "FocusArchivedBatchStep",
+        "operation thread_id status result message next_token next_thread_id",
+        "operation:archived_batch_operation status:archived_batch_status",
     ),
     _record(
         "lifecycle_result",

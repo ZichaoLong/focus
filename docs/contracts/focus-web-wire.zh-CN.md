@@ -172,6 +172,7 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 - v43 增加按已选线程读取紧凑离线文字页的 GET、按需返回的注册范围响应头，以及显式撤销会话时的 `session_revoked` 原因。读取和查找沿用现有 document 屏障。[移动端记录合同](./focus-mobile.zh-CN.md#本机离线记录)
 - v44 增加清理页的只读 `POST /api/mobile/record-status`，核对当前 document 与离线副本的授权范围，按本机线程 ID 批量返回元数据状态。该请求不续期会话。
 - v45 增加会话内打印快照、限时 PDF 任务与文件下载，正文由原有导出接口授权。
+- v46 增加已归档线程的批量准备和逐项执行接口。服务与浏览器资源须同版本部署。
 
 ## 4. Endpoint 与 event admission
 
@@ -317,6 +318,35 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
   empty optional coordinate 仍以 required empty string 表示，不能通过缺字段制造另一种 shape。
 
 打印预览可在已授权的导出请求中传 `X-Focus-Print-Preview: 1`，响应的 `X-Focus-Pdf-Preview` 标识不可变 Markdown 快照。独立预览在原会话内向 `/api/pdf-previews/{preview_id}/jobs/{job_id}` POST 标题和语言，GET 读取状态，GET 同路径下的 `/file` 获取完成文件。创建校验 Origin 与 CSRF。PDF 请求不续期。[问答打印合同](focus-web-summary-print.zh-CN.md)
+
+### 已归档线程批量操作
+
+设置中的全选只覆盖当前列表里可操作的线程。刷新不会自动勾选新出现的线程。单条永久删除仍要求输入完整
+线程 ID。批量永久删除会列出每个标题和完整 ID，并提示 Codex 可能一并删除所选根线程的
+[`ThreadSpawn` 子树](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/request_processors/thread_delete.rs#L69-L118)。
+普通分支和附属线程须单独勾选。批量操作逐项生效，停止或关闭面板会等待在途项结束，不发下一项，也不会撤销已完成的操作。
+
+- 两个 POST 都要求有效会话、CSRF 和当前已连接的浏览器文档，响应均禁止缓存。
+  `/api/archived-batch` 仅准备，不续期会话。请求恰含 `{operation, thread_ids}`，ID 唯一且总数不超过列表上限。
+  `unarchive` 至少一项，`delete` 至少两项。响应为 `{operation, thread_ids, token}`。
+  删除前以最多 5 秒的预算通过 `thread/read` 读取摘要，按所选集合内的 `forkedFromId` 提示尽量先处理分支。
+  提示缺失或形成环时仍保留全部勾选项。浏览器核对集合完全一致后才能继续。
+- `/api/archived-batch/step` 按普通写操作续期会话，恰收 `{operation, thread_id, token, confirmation}`。
+  删除首项的确认短语为 `删除 N 项` 或 `Delete N threads`，N 为冻结的勾选数，其余请求传空串。
+  每个文档只保留一个计划。48 位十六进制令牌限当前文档、导航意图、后端连接代次与指定的下一项，
+  空闲 300 秒失效，执行前即消耗。新计划、断线或文档替换使旧令牌失效。浏览器不持久化或重放令牌。
+- 每步复用单条操作的直接目标、写权限、跨实例和结果核实机制。在调用公开的 `thread/delete` 或
+  `thread/unarchive` 前再次核实 ID、非临时、静止状态和上游路径的直接父目录 `archived_sessions`。
+  Focus 不读取本地历史文件或数据库来推断依赖。响应恰含
+  `{operation, thread_id, status, result, message, next_token, next_thread_id}`。有后续项时两个 next 字段同时给出，
+  结束时均为空串。`result` 为原生命周期结果，执行前拒绝或跳过时为 `null` 并由 `message` 说明。
+- `success` 计为成功，本地清理不完整另行警告。`failed` 和 `skipped` 不自动重试。
+  仅在 `thread/delete` 返回 `-32600` 且消息精确匹配上游的
+  [附属线程](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/thread-store/src/local/delete_thread.rs#L90-L101)
+  或[历史引用](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/thread-store/src/local/delete_thread.rs#L308-L355)
+  拒绝时标记 `blocked`。仅当该次拒绝后有其他勾选项删除成功，才在下一轮重试。没有进展即结束，
+  最多执行 N(N+1)/2 步。上游改动错误格式会使该项成为普通失败。`unknown`、响应丢失或协议不一致立即停止，
+  结果不明时需先核实。浏览器保留仍在列表中的失败、受阻和未执行项的勾选。
 
 ## 5. DTO admission 与能力值
 

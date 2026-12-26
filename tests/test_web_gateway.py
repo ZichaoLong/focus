@@ -66,7 +66,7 @@ class WebGatewayTests(WebGatewayHarness):
 
         self.assertEqual(
             source.count("self._document_request_to_thread("),
-            26,
+            28,
         )
         self.assertEqual(
             source.count("self._staged_document_request_to_thread("),

@@ -37,6 +37,9 @@ def thread_summary_from_app_server_thread(thread: dict[str, Any]) -> ThreadSumma
         model_provider=thread.get("modelProvider"),
         service_name=thread.get("serviceName"),
         session_id=read_optional_string(thread, "sessionId", "session_id"),
+        forked_from_id=(
+            thread["forkedFromId"] if isinstance(thread.get("forkedFromId"), str) else None
+        ),
         parent_thread_id=read_optional_string(
             thread,
             "parentThreadId",

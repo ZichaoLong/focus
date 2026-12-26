@@ -27,7 +27,7 @@ describe('Focus backend reset settings surface', () => {
       "const enteringDanger = value === 'danger' && section.value !== 'danger'",
     );
     expect(settingsDialog).toContain(
-      "else if (!wasOpen && section.value === 'danger')",
+      "else if (open && !wasOpen && section.value === 'danger')",
     );
     expect(settingsDialog.match(/emit\('refreshBackendReset'\)/g)).toHaveLength(3);
   });

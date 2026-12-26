@@ -188,6 +188,8 @@ export interface Harness {
     archiveThread: ReturnType<typeof vi.fn>;
     unarchiveThread: ReturnType<typeof vi.fn>;
     deleteThread: ReturnType<typeof vi.fn>;
+    prepareArchivedBatch: ReturnType<typeof vi.fn>;
+    stepArchivedBatch: ReturnType<typeof vi.fn>;
     uploadAttachment: ReturnType<typeof vi.fn>;
     startThread: ReturnType<typeof vi.fn>;
     submitPrompt: ReturnType<typeof vi.fn>;
@@ -253,6 +255,8 @@ export function harness(clientId = 'client-1'): Harness {
     })),
     archiveThread: vi.fn(async (): Promise<FocusLifecycleResult> => lifecycleResult()),
     unarchiveThread: vi.fn(async (): Promise<FocusLifecycleResult> => lifecycleResult()),
+    prepareArchivedBatch: vi.fn(),
+    stepArchivedBatch: vi.fn(),
     deleteThread: vi.fn(async (): Promise<FocusLifecycleResult> => lifecycleResult()),
     uploadAttachment: vi.fn(async (): Promise<FocusAttachmentUpload> => ({
       file_id: 'file-1',

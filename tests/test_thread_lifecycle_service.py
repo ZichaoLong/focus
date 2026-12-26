@@ -182,6 +182,40 @@ class ThreadLifecycleServiceTests(unittest.TestCase):
         self.harness = _LifecycleHarness(pathlib.Path(temporary_directory.name))
         self.harness.summaries["thread-1"] = self.harness.summary()
 
+    def test_archived_only_rechecks_after_loaded_gate_for_both_effects(self):
+        h = self.harness
+        summary = h.summaries["thread-1"]
+        def change_path(*_args):
+            summary.path = "/sessions/thread.jsonl"
+            return ReasonedCheck.allow()
+        with patch.object(h.service, "_loaded_gate_check", side_effect=change_path):
+            for operation in (h.service.delete_thread_for_control, h.service.unarchive_thread_for_control):
+                summary.path = "/archived_sessions/thread.jsonl"
+                with self.assertRaises(ThreadLifecyclePolicyError):
+                    operation("thread-1", archived_only=True)
+        self.assertEqual(h.deleted, [])
+        self.assertEqual(h.unarchived, [])
+
+    def test_batch_dependency_classification_requires_exact_rpc_refusal(self):
+        h = self.harness
+        h.summaries["thread-1"].path = "/archived_sessions/thread.jsonl"
+        child = "12345678-0000-7000-8000-0123456789ab"
+        fork = f"cannot delete thread {child}: forked history still references it"
+        attached = f"cannot delete thread while attached thread {child} exists; delete the attached thread first"
+        for code, text, dependency in (
+            (-32600, fork, True), (-32600, attached, True), (-32603, fork, False),
+            (-32600, fork + " (unexpected)", False), (-32600, "writer busy", False),
+        ):
+            h.delete_error = CodexRpcError("thread/delete", {"code": code, "message": text})
+            result = h.service.delete_thread_for_control("thread-1", archived_only=True)
+            self.assertEqual(result["upstream_outcome"], "error")
+            self.assertEqual(result.get("delete_dependency", False), dependency)
+            self.assertNotIn("delete_dependency", h.service.delete_thread_for_control("thread-1"))
+        h.delete_error = TimeoutError(fork)
+        result = h.service.delete_thread_for_control("thread-1", archived_only=True)
+        self.assertEqual(result["upstream_outcome"], "unknown")
+        self.assertNotIn("delete_dependency", result)
+
     def test_direct_thread_gate_rejects_parent_owned_child_before_mutation(
         self,
     ) -> None:

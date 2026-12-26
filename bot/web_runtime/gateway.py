@@ -208,6 +208,8 @@ class WebGatewayPorts:
     update_cancel: Callable[[str], dict[str, Any]] | None = None
     update_apply: Callable[[str, str], dict[str, Any]] | None = None
     mobile_record_states: Callable[[list[str]], list[str]] | None = None
+    prepare_archived_batch: Callable[..., dict[str, Any]] | None = None
+    step_archived_batch: Callable[..., dict[str, Any]] | None = None
 
 
 class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, WebGatewayThreadInspectionMixin, WebGatewayFileDownloadMixin, WebGatewayPromptTimingMixin,
@@ -1524,6 +1526,28 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
         if result.get('upstream_outcome') == 'success':
             self._prompt_timings.delete_thread(request.match_info['thread_id'])
         return web.json_response(result)
+
+    async def _handle_archived_batch(self, request: web.Request) -> web.Response:
+        client_id = self._required_client_id(request)
+        operation, ids = request_decoder.decode_archived_batch(await request_decoder.decode_json_object(request))
+        if self._ports.prepare_archived_batch is None:
+            raise web.HTTPNotImplemented()
+        plan = await self._document_request_to_thread(
+            self._ports.prepare_archived_batch, request, client_id, operation, ids,
+        )
+        return web.json_response(plan, headers={"Cache-Control": "no-store"})
+
+    async def _handle_archived_batch_step(self, request: web.Request) -> web.Response:
+        client_id = self._required_client_id(request)
+        step = request_decoder.decode_archived_batch_step(await request_decoder.decode_json_object(request))
+        if self._ports.step_archived_batch is None:
+            raise web.HTTPNotImplemented()
+        result = await self._document_request_to_thread(
+            self._ports.step_archived_batch, request, client_id, **step,
+        )
+        if result["operation"] == "delete" and result["status"] == "success":
+            self._prompt_timings.delete_thread(result["thread_id"])
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     async def _handle_request_response(self, request: web.Request) -> web.Response:
         client_id = self._required_client_id(request)

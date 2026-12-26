@@ -10,7 +10,7 @@ function source(relativePath: string): string {
 
 describe('Focus archived-thread settings surface', () => {
   it('shows the full selectable thread id and reflows against the dialog container', () => {
-    const dialog = source('../src/focus/FocusSettingsDialog.vue');
+    const dialog = source('../src/focus/FocusArchivedThreads.vue');
 
     expect(dialog).toContain('<code class="archived-thread-id">{{ thread.id }}</code>');
     expect(dialog).toContain('.archived-panel { container-type: inline-size; }');
@@ -19,8 +19,8 @@ describe('Focus archived-thread settings surface', () => {
     expect(dialog).toMatch(/@container \(max-width: 480px\) \{[\s\S]*?\.archived-row \{[\s\S]*?flex-direction: column;/u);
   });
 
-  it('keeps exact-id typing as the only permanent-delete confirmation aid', () => {
-    const dialog = source('../src/focus/FocusSettingsDialog.vue');
+  it('keeps exact-id typing for single permanent deletion', () => {
+    const dialog = source('../src/focus/FocusArchivedThreads.vue');
 
     expect(dialog).toContain('deleteConfirmation.value.trim() !== deleteTarget.value');
     expect(dialog).toContain(':disabled="deleteConfirmation.trim() !== thread.id"');

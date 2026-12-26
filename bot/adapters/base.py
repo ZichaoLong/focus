@@ -42,6 +42,8 @@ class ThreadSummary:
     # Focus summaries default to ``known`` because they already carry a local
     # contract rather than an unvalidated upstream payload.
     source_status: ThreadSourceStatus = "known"
+    # Fork lineage is only an ordering hint. It is independent of ThreadSpawn.
+    forked_from_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.history_mode not in {None, "legacy", "paginated"}:

@@ -183,6 +183,11 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   const runtimeNotices = createRuntimeNoticeOwner(activeThreadId);
   projection = createFocusProjectionSync({
     api,
+    archivedBatchWillRefresh: (threadId, operation) => {
+      const batch = mutationActions?.archivedBatch.progress.value;
+      return batch?.operation === operation && (batch.phase === 'running' || batch.phase === 'stopping')
+        && (batch.current === threadId || batch.items.some(item => item.id === threadId && item.status !== 'pending'));
+    },
     intentClock,
     turnWindowLimit: turnWindow.limit,
     navigation,
@@ -584,6 +589,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     archiveThread,
     unarchiveThread,
     deleteThread,
+    archivedBatch,
     uploadAttachment,
     submit: submitMutation,
     discardUnknownSubmission,
@@ -609,7 +615,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   let accessReloadTimer: ReturnType<typeof setTimeout> | undefined;
   function canRebuildPage(): boolean {
     return !parked && !navigation.isDisposed && typeof document !== 'undefined' && document.visibilityState === 'visible'
-      && !starting.value && !actionBusy.value && !Object.keys(mutationBusyByThread.value).length
+      && !starting.value && !actionBusy.value && !archivedBatch.busy.value && !Object.keys(mutationBusyByThread.value).length
       && !unknownProcessLocalMutations.value.length && !unknownLifecycleMutations.value.length
       && !Object.keys(pendingApprovalActions.value).length && !Object.keys(pendingQuestionActions.value).length
       && !backendReset.executing.value && !backendReset.outcomeUnknown.value && !updateBusy.value && !updateOperationActive.value;
@@ -1413,6 +1419,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     refreshArchivedThreads,
     unarchiveThread,
     deleteThread,
+    archivedBatch,
     uploadAttachment,
     downloadAttachment,
     exportThreadSummary,

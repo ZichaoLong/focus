@@ -1,3 +1,4 @@
+import { createArchivedBatch, type ArchivedBatchActions } from './archived-batch';
 import type { Ref } from 'vue';
 import type { FocusWebApiPort } from '../api';
 import {
@@ -23,6 +24,8 @@ type ThreadMutationApiPort = Pick<
   | 'archiveThread'
   | 'unarchiveThread'
   | 'deleteThread'
+  | 'prepareArchivedBatch'
+  | 'stepArchivedBatch'
   | 'resolveUnknownMutation'
   | 'verifyUnknownLifecycleMutation'
 >;
@@ -85,6 +88,7 @@ interface ThreadMutationActions {
   archiveThread(threadId: string): Promise<boolean>;
   unarchiveThread(threadId: string): Promise<boolean>;
   deleteThread(threadId: string, confirmation: string): Promise<boolean>;
+  readonly archivedBatch: ArchivedBatchActions;
   verifyUnknownLifecycleMutation(threadId: string): Promise<void>;
   unlockUnknownLifecycleMutation(threadId: string): Promise<void>;
   discardUnknownProcessLocalMutation(threadId: string): Promise<void>;
@@ -336,6 +340,74 @@ export function createThreadMutationActions(
     }
   }
 
+  function settleDelete(
+    threadId: string, navigationFloor: ReturnType<typeof navigation.captureNavigationStateFloor>,
+  ): void {
+    const targetStillMatches = navigation.activeThreadId.value === threadId;
+    const targetIsExact = navigation.navigationStateFloorIsCurrent(navigationFloor);
+    if (targetStillMatches && !targetIsExact) {
+      navigation.requireNavigationRepair();
+      projection.invalidateWireProjection();
+    } else {
+      projection.settleDeletedThread(threadId, targetStillMatches);
+    }
+    if (targetStillMatches && targetIsExact) {
+      navigation.clearToRepairDraft(options.defaultDraftWorkspace());
+    }
+  }
+
+  const archivedBatch = createArchivedBatch({
+    available: id => !isDisposed() && options.connection.value === 'connected'
+      && !projection.snapshotInvalidated.value && !threadMutations.isBusy(id) && !threadMutations.getUnknown(id),
+    prepare: (operation, ids) => {
+      options.clearError();
+      return api.prepareArchivedBatch(operation, ids);
+    },
+    step: async (operation, threadId, token, confirmation) => {
+      const receipt = threadMutations.beginBusy(threadId);
+      if (!receipt) throw new Error('Thread busy.');
+      const floor = navigation.captureNavigationStateFloor();
+      try {
+        const step = await api.stepArchivedBatch(operation, threadId, token, confirmation);
+        if (step.thread_id !== threadId || step.operation !== operation
+          || (step.result && step.result.thread_id !== threadId)) {
+          throw new Error('Focus returned a batch result for another target.');
+        }
+        if (isDisposed()) return step;
+        if (step.status === 'unknown' && threadMutations.busyReceiptIsCurrent(receipt)) {
+          const mutationId = step.result?.mutation_id;
+          if (!mutationId) throw new Error('Focus could not identify the unconfirmed mutation.');
+          threadMutations.rememberUnknownIfUnsettled({
+            threadId, operation, mutationId,
+            durability: 'process_local', verification: null,
+          });
+        } else if (step.status === 'success') {
+          if (operation === 'delete') settleDelete(threadId, floor);
+          else projection.settleUnarchivedThread(threadId);
+        }
+        return step;
+      } catch (error) {
+        if (!isDisposed()) {
+          rememberLifecycleUnknownFromError(error, threadId, operation);
+          if (!(error instanceof FocusApiError && error.effectEvidence === 'pre_effect')) {
+            projection.invalidateWireProjection();
+          }
+        }
+        throw error;
+      } finally {
+        if (!isDisposed()) threadMutations.finishBusy(receipt);
+      }
+    },
+    refresh: async () => {
+      if (isDisposed() || options.connection.value !== 'connected') return;
+      const settled = await Promise.allSettled([projection.refreshArchivedThreads(), projection.refreshThreads()]);
+      for (const result of settled) {
+        if (!isDisposed() && result.status === 'rejected') options.reportError(result.reason);
+      }
+    },
+    reportError: error => { if (!isDisposed()) options.reportError(error); },
+  });
+
   async function deleteThread(threadId: string, confirmation: string): Promise<boolean> {
     if (isDisposed() || options.connection.value !== 'connected'
       || projection.snapshotInvalidated.value
@@ -363,17 +435,7 @@ export function createThreadMutationActions(
         }
       }
       if (result.upstream_outcome === 'success') {
-        const targetStillMatches = navigation.activeThreadId.value === threadId;
-        const targetIsExact = navigation.navigationStateFloorIsCurrent(navigationFloor);
-        if (targetStillMatches && !targetIsExact) {
-          navigation.requireNavigationRepair();
-          projection.invalidateWireProjection();
-        } else {
-          projection.settleDeletedThread(threadId, targetStillMatches);
-        }
-        if (targetStillMatches && targetIsExact) {
-          navigation.clearToRepairDraft(options.defaultDraftWorkspace());
-        }
+        settleDelete(threadId, navigationFloor);
       }
       const failure = lifecycleMutationError(result, 'Delete');
       if (failure) throw failure;
@@ -532,6 +594,7 @@ export function createThreadMutationActions(
     archiveThread,
     unarchiveThread,
     deleteThread,
+    archivedBatch,
     verifyUnknownLifecycleMutation,
     unlockUnknownLifecycleMutation,
     discardUnknownProcessLocalMutation,

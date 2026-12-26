@@ -74,6 +74,7 @@ async function checkUpdate(target: FocusUpdateTarget, commit: string, force = fa
     :permissions-profile-id="props.client.permissionsProfileId.value"
     :permissions-profiles="props.client.meta.value?.permissions_profiles ?? []"
     :runtime-identity="props.client.meta.value?.runtime_identity ?? null"
+    :archived-batch="props.client.archivedBatch"
     :archived-threads="props.client.archivedThreads.value"
     :archived-loading="props.client.archivedLoading.value"
     :archived-truncated="props.client.archivedTruncated.value"

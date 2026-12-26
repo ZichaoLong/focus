@@ -232,6 +232,7 @@ guards and may not retain parallel key or enum inventories.
 - v43 adds compact mobile reading pages for the selected thread, an opt-in registration scope header, and the `session_revoked` reason on explicit revocation. [Mobile record contract](./focus-mobile.md#on-device-offline-records)
 - v44 adds the read-only `POST /api/mobile/record-status` for scope-bound metadata checks of local thread ids in the cleanup view. This request does not renew the session.
 - v45 adds session-bound print snapshots, expiring PDF jobs and file delivery. The existing export endpoint authorizes the source.
+- v46 adds preparation and single-step execution for archived thread batches. Deploy the service and browser assets together.
 
 ## 4. Endpoint and Event Admission
 
@@ -478,6 +479,43 @@ Their fields, limits and non-renewing session rule follow the [submission time c
   omitting a field cannot create another shape.
 
 An authorized export can request an immutable Markdown snapshot with `X-Focus-Print-Preview: 1`. The response returns `X-Focus-Pdf-Preview`. The standalone preview POSTs title and language to `/api/pdf-previews/{preview_id}/jobs/{job_id}` within the original session, GETs status, and GETs its `/file` child for the completed PDF. Creation checks Origin and CSRF. PDF requests do not renew the session. [Q&A printing contract](focus-web-summary-print.md)
+
+### Archived Thread Batches
+
+Select all in Settings covers only eligible threads in the displayed list. Refreshing never adds new selections.
+Deleting one thread still requires its full ID. The batch deletion dialog lists every title and full ID and warns that
+Codex may also delete a selected root's
+[`ThreadSpawn` subtree](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/request_processors/thread_delete.rs#L69-L118).
+Ordinary forks and attached threads require separate selection. Each step takes effect independently. Stopping or
+closing the panel lets the current request finish, sends no further requests and leaves completed changes in place.
+
+- Both POSTs require an active session, CSRF and the current connected document. Responses use `no-store`.
+  `/api/archived-batch` prepares the selection without renewing the session. It takes exactly
+  `{operation, thread_ids}` with unique IDs up to the list limit. The minimum is one for `unarchive` and two for
+  `delete`. It returns `{operation, thread_ids, token}`. For deletion, summary-only `thread/read` calls have
+  a five-second total budget. Selected `forkedFromId` edges suggest a children-first order. All selected IDs
+  survive missing hints and cycles. The browser checks that the returned set matches exactly.
+- `/api/archived-batch/step` renews the session like other writes and takes exactly
+  `{operation, thread_id, token, confirmation}`. The first deletion requires `删除 N 项` or `Delete N threads`
+  with the frozen selection count. All other steps use an empty string. Each document has at most one plan.
+  The 48-digit hexadecimal token binds the document, navigation intent, backend connection generation and exact
+  next step. It expires after 300 idle seconds and is consumed before dispatch. A new plan, disconnect or document
+  replacement invalidates the old token. The browser never persists or replays it.
+- Each step uses the existing direct-target, writer, cross-instance and outcome verification rules. The last check
+  before the public `thread/delete` or `thread/unarchive` RPC verifies the exact ID, a persistent inactive thread
+  and `archived_sessions` as the immediate parent of the upstream path. Focus never reads local history files
+  or databases to infer dependencies. The response has exactly
+  `{operation, thread_id, status, result, message, next_token, next_thread_id}`. Both next fields are present
+  together and both are empty strings at the end. The usual lifecycle result is `null` for pre-dispatch refusals
+  or skips, with an explanation in `message`.
+- `success` counts as completed even if local cleanup needs a separate warning. Neither `failed` nor `skipped`
+  permits automatic retry. Only a `thread/delete` error with code `-32600` and the exact upstream
+  [attached thread](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/thread-store/src/local/delete_thread.rs#L90-L101)
+  or [history reference](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/thread-store/src/local/delete_thread.rs#L308-L355)
+  refusal qualifies as `blocked`. Retry on the next pass only if another selected deletion succeeded after that
+  refusal. The batch ends when a pass makes no progress and takes at most N(N+1)/2 steps. Changes to the upstream error format
+  produce an ordinary failure. An `unknown` outcome, lost response or protocol mismatch stops execution immediately.
+  Verify uncertain outcomes before continuing. Visible failed, blocked and pending items remain selected.
 
 ## 5. DTO Admission and Capability Values
 

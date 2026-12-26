@@ -726,13 +726,11 @@ class FocusRuntime:
                     thread_id,
                     writer_holder=writer_holder,
                 ),
-                unarchive_thread=lambda thread_id, *, writer_holder=None: self._thread_lifecycle.unarchive_thread_for_control(
-                    thread_id,
-                    writer_holder=writer_holder,
+                unarchive_thread=lambda thread_id, **kwargs: self._thread_lifecycle.unarchive_thread_for_control(
+                    thread_id, **kwargs,
                 ),
-                delete_thread=lambda thread_id, *, writer_holder=None: self._thread_lifecycle.delete_thread_for_control(
-                    thread_id,
-                    writer_holder=writer_holder,
+                delete_thread=lambda thread_id, **kwargs: self._thread_lifecycle.delete_thread_for_control(
+                    thread_id, **kwargs,
                 ),
                 interrupt_turn=lambda **kwargs: self._adapter.interrupt_turn(**kwargs),
                 prepare_unsubscribe_thread=(

@@ -18,6 +18,9 @@ import type {
   FocusGoalResult,
   FocusLifecycleVerificationResult,
   FocusLifecycleResult,
+  ArchivedBatchOperation,
+  FocusArchivedBatch,
+  FocusArchivedBatchStep,
   FocusMeta,
   FocusMutationResult,
   FocusNextTurnSettings,
@@ -64,6 +67,8 @@ import {
   decodeFocusGatewayErrorBody,
   decodeFocusGoalResult,
   decodeFocusLifecycleResult,
+  decodeFocusArchivedBatch,
+  decodeFocusArchivedBatchStep,
   decodeFocusLifecycleVerificationResult,
   decodeFocusMeta,
   decodeFocusMutationResult,
@@ -333,6 +338,8 @@ export interface FocusWebApiPort {
   archiveThread(threadId: string): Promise<FocusLifecycleResult>;
   unarchiveThread(threadId: string): Promise<FocusLifecycleResult>;
   deleteThread(threadId: string, confirmation: string): Promise<FocusLifecycleResult>;
+  prepareArchivedBatch(operation: ArchivedBatchOperation, ids: string[]): Promise<FocusArchivedBatch>;
+  stepArchivedBatch(operation: ArchivedBatchOperation, threadId: string, token: string, confirmation: string): Promise<FocusArchivedBatchStep>;
   respondRequest(
     requestId: string,
     connectionGeneration: number,
@@ -1083,6 +1090,23 @@ export class FocusWebApi implements FocusWebApiPort {
       'unarchive mutation',
       { parameters: { thread_id: threadId } },
     );
+  }
+
+  prepareArchivedBatch(operation: ArchivedBatchOperation, ids: string[]): Promise<FocusArchivedBatch> {
+    return this.request('archived_batch', decodeFocusArchivedBatch, 'archive selection', {
+      body: { operation, thread_ids: ids },
+      signal: AbortSignal.timeout?.(30_000),
+    });
+  }
+
+  stepArchivedBatch(
+    operation: ArchivedBatchOperation, threadId: string, token: string, confirmation: string,
+  ): Promise<FocusArchivedBatchStep> {
+    return this.request('archived_batch_step', decodeFocusArchivedBatchStep, 'archive step', {
+      body: { operation, thread_id: threadId, token, confirmation },
+      signal: AbortSignal.timeout?.(120_000),
+      preEffectFocusErrorCodes: new Set(['invalid_archived_batch', 'stale_archived_batch', 'delete_confirmation_required']),
+    });
   }
 
   deleteThread(threadId: string, confirmation: string): Promise<FocusLifecycleResult> {

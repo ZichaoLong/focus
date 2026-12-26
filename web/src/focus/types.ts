@@ -749,6 +749,24 @@ export interface FocusGoalResult extends FocusCoordinates {
   cleared?: boolean;
 }
 
+export type ArchivedBatchOperation = FocusWebWireEnum<'archived_batch_operation'>;
+
+export interface FocusArchivedBatch {
+  operation: ArchivedBatchOperation;
+  thread_ids: string[];
+  token: string;
+}
+
+export interface FocusArchivedBatchStep {
+  operation: ArchivedBatchOperation;
+  thread_id: string;
+  status: FocusWebWireEnum<'archived_batch_status'>;
+  result: FocusLifecycleResult | null;
+  message: string;
+  next_token: string;
+  next_thread_id: string;
+}
+
 export interface FocusLifecycleResult {
   thread_id: string;
   mutation_id?: string;

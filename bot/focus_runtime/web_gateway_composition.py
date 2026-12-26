@@ -56,6 +56,12 @@ def compose_web_gateway(
             meta=lambda client_id: runtime_call(web_runtime.meta, client_id),
             operator_status=operator_status,
             mobile_record_states=lambda threads: ingress().run_external_transaction(web_runtime.mobile_record_states, threads),
+            prepare_archived_batch=lambda client_id, operation, ids: ingress().run_external_transaction(
+                web_runtime.prepare_archived_batch, client_id, operation, ids,
+            ),
+            step_archived_batch=lambda client_id, **kwargs: runtime_call(
+                web_runtime.step_archived_batch, client_id, **kwargs,
+            ),
             data_retention_read=lambda: ingress().run_external_transaction(data_retention().policy),
             data_retention_update=lambda changes: ingress().run_external_transaction(data_retention().update, changes),
             data_prune=lambda: ingress().run_external_transaction(data_retention().prune),

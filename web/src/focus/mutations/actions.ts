@@ -1,3 +1,4 @@
+import type { ArchivedBatchActions } from './archived-batch';
 import { computed, ref } from 'vue';
 import type { ComputedRef, Ref } from 'vue';
 import type { ApprovalResponse, PromptAttachment, QuestionResponse } from '../../types';
@@ -90,6 +91,8 @@ type FocusMutationApiPort = Pick<
   | 'archiveThread'
   | 'unarchiveThread'
   | 'deleteThread'
+  | 'prepareArchivedBatch'
+  | 'stepArchivedBatch'
   | 'uploadAttachment'
   | 'startThread'
   | 'submitPrompt'
@@ -184,6 +187,7 @@ export interface FocusMutationActions {
   archiveThread(threadId: string): Promise<boolean>;
   unarchiveThread(threadId: string): Promise<boolean>;
   deleteThread(threadId: string, confirmation: string): Promise<boolean>;
+  readonly archivedBatch: ArchivedBatchActions;
   uploadAttachment(file: Blob, name?: string): Promise<UploadedAttachment | null>;
   submit(
     text: string,
@@ -263,6 +267,7 @@ export function createFocusMutationActions(
     archiveThread,
     unarchiveThread,
     deleteThread,
+    archivedBatch,
     verifyUnknownLifecycleMutation,
     unlockUnknownLifecycleMutation,
     discardUnknownProcessLocalMutation,
@@ -979,6 +984,7 @@ export function createFocusMutationActions(
     starting.value = false;
     actionBusy.value = false;
     pendingRequestActions.clear();
+    archivedBatch.stop();
     promptResults.dispose();
   }
 
@@ -1016,6 +1022,7 @@ export function createFocusMutationActions(
     archiveThread,
     unarchiveThread,
     deleteThread,
+    archivedBatch,
     uploadAttachment,
     submit,
     discardUnknownSubmission,

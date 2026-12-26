@@ -95,6 +95,7 @@ export interface FocusProjectionTransportPort {
 }
 
 export interface FocusProjectionSyncOptions {
+  archivedBatchWillRefresh?(threadId: string, operation: 'delete' | 'unarchive'): boolean;
   onTranscriptDelta?(event: FocusProjectionEvent, detail: FocusThreadDeltaDetail): void;
   onHistoryInvalidated?(): void;
   onProjectionReload?(): void;
@@ -1231,6 +1232,16 @@ export function createFocusProjectionSync(
       event.type === 'owner_changed'
       || event.type === 'thread_invalidated'
     ) observeActiveTurnDisclosureChange(event);
+    // Each batch settles its own rows and refreshes both directories when it
+    // stops. Keep unrelated and active-thread notifications independent.
+    if (event.type === 'thread_invalidated' && event.thread_id
+      && event.thread_id !== options.navigation.activeThreadId.value
+      && ['thread/deleted', 'thread/unarchived', 'web_delete', 'web_unarchive'].includes(reason)
+      && options.archivedBatchWillRefresh?.(event.thread_id, reason.includes('unarchive') ? 'unarchive' : 'delete')) {
+      if (reason === 'thread/deleted') settleDeletedThread(event.thread_id, false);
+      if (reason === 'thread/unarchived') settleUnarchivedThread(event.thread_id);
+      return;
+    }
     if (event.type === 'thread_invalidated' && AUTHORITATIVE_LIFECYCLE_REASONS.has(reason)) {
       if (reason === 'thread/unarchived' && event.thread_id) {
         settleUnarchivedThread(event.thread_id);

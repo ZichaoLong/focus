@@ -2118,6 +2118,14 @@
         {
           "path": "bot/web_runtime/gateway.py",
           "symbol": "WebGateway._handle_update_cancel"
+        },
+        {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_archived_batch"
+        },
+        {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_archived_batch_step"
         }
       ],
       "owner": [
@@ -2216,6 +2224,14 @@
         {
           "path": "web/src/focus/useFocusWebClient.ts",
           "symbol": "useFocusWebClient"
+        },
+        {
+          "path": "bot/web_runtime/gateway_request_decoder.py",
+          "symbol": "decode_archived_batch_step"
+        },
+        {
+          "path": "web/src/focus/httpResponseDecoder.ts",
+          "symbol": "decodeFocusArchivedBatchStep"
         }
       ],
       "contract": [
@@ -2234,6 +2250,10 @@
         {
           "path": "docs/contracts/focus-web-update.zh-CN.md",
           "heading": "2. 检查与预检"
+        },
+        {
+          "path": "docs/contracts/focus-web-wire.zh-CN.md",
+          "heading": "已归档线程批量操作"
         }
       ],
       "focused-test": [
@@ -2253,7 +2273,9 @@
             "tests/web_runtime/test_prompt_timing.py",
             "tests/test_web_update_worker.py",
             "tests/test_web_update_cancel.py",
-            "tests/web_runtime/test_update_cancel_gateway.py"
+            "tests/web_runtime/test_update_cancel_gateway.py",
+            "tests/focus_runtime/test_focus_runtime_web_gateway_composition.py",
+            "tests/web_runtime/test_archived_batch.py"
           ]
         },
         {
@@ -2261,7 +2283,8 @@
           "targets": [
             "web/test/focus-update-api.test.ts",
             "web/test/focus-update-cancel-browser.test.ts",
-            "web/test/focus_client/owners/use-focus-web-client.test.ts"
+            "web/test/focus_client/owners/use-focus-web-client.test.ts",
+            "web/test/focus_client/owners/archived-batch.test.ts"
           ]
         }
       ],
@@ -2503,6 +2526,18 @@
         {
           "path": "bot/web_runtime/gateway.py",
           "symbol": "WebGateway._handle_revert_thread"
+        },
+        {
+          "path": "web/src/focus/FocusArchivedThreads.vue",
+          "symbol": "begin"
+        },
+        {
+          "path": "bot/web_runtime/controller.py",
+          "symbol": "WebRuntimeController.prepare_archived_batch"
+        },
+        {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_archived_batch_step"
         }
       ],
       "owner": [
@@ -2605,6 +2640,30 @@
         {
           "path": "bot/adapters/codex_app_server.py",
           "symbol": "CodexAppServerAdapter.revert_thread"
+        },
+        {
+          "path": "web/src/focus/mutations/archived-batch.ts",
+          "symbol": "createArchivedBatch"
+        },
+        {
+          "path": "bot/web_runtime/archived_batch.py",
+          "symbol": "WebArchivedThreadBatches"
+        },
+        {
+          "path": "bot/adapters/codex_thread_summary.py",
+          "symbol": "thread_summary_from_app_server_thread"
+        },
+        {
+          "path": "bot/web_runtime/thread_mutation_coordinator.py",
+          "symbol": "WebThreadMutationCoordinator.run_archived_batch_item"
+        },
+        {
+          "path": "bot/thread_lifecycle_service.py",
+          "symbol": "ThreadLifecycleService.delete_thread_for_control"
+        },
+        {
+          "path": "bot/thread_lifecycle_service.py",
+          "symbol": "ThreadLifecycleService.unarchive_thread_for_control"
         }
       ],
       "contract": [
@@ -2643,6 +2702,10 @@
         {
           "path": "docs/contracts/focus-web-prompt-timing.zh-CN.md",
           "heading": "持久化、关联与 authority"
+        },
+        {
+          "path": "docs/contracts/focus-web-wire.zh-CN.md",
+          "heading": "已归档线程批量操作"
         }
       ],
       "focused-test": [
@@ -2658,7 +2721,10 @@
             "tests/test_thread_create_transaction.py",
             "tests/web_runtime/test_history_prompt_edit.py",
             "tests/web_runtime/test_history_edit_gateway.py",
-            "tests/test_codex_thread_revert.py"
+            "tests/test_codex_thread_revert.py",
+            "tests/web_runtime/test_archived_batch.py",
+            "tests/test_thread_lifecycle_service.py",
+            "tests/test_web_thread_mutation_coordinator.py"
           ]
         },
         {
@@ -2680,7 +2746,9 @@
             "web/test/focus_client/prompt-result-reconciliation.test.ts",
             "web/test/focus-fork-notices-browser.test.ts",
             "web/test/focus-history-edit-browser.test.ts",
-            "web/test/focus-history-edit.test.ts"
+            "web/test/focus-history-edit.test.ts",
+            "web/test/focus_client/owners/archived-batch.test.ts",
+            "web/test/focus-archived-batch-browser.test.ts"
           ]
         }
       ],

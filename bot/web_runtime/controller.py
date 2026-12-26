@@ -48,6 +48,7 @@ from bot.stores.attachment_store import (
     AttachmentStore,
 )
 from bot.web_runtime.selection_coordinator import WebSelectionCoordinator
+from bot.web_runtime.archived_batch import WebArchivedThreadBatches
 from bot.web_runtime.next_turn_settings_coordinator import (
     WebNextTurnSettingsCoordinator,
     WebNextTurnSettingsPorts,
@@ -603,6 +604,12 @@ class WebRuntimeController:
             runtime_context_guard=document_registry.assert_runtime_context,
         )
 
+        self._archived_batches = WebArchivedThreadBatches(
+            documents=document_registry, limit=thread_limit,
+            generation=ports.capture_connection_generation,
+            read=ports.read_thread, mutate=self._thread_mutations.run_archived_batch_item,
+        )
+
     def meta(self, client_id: str) -> dict[str, Any]:
         normalized_client_id = self._require_client_id(client_id)
         runtime_models, profile = self._workspace.read_catalog_profile(
@@ -840,6 +847,17 @@ class WebRuntimeController:
 
     def mobile_record_states(self, threads: list[str]) -> list[str]:
         return record_states(threads, self._ports.read_thread, self._ports.capture_connection_generation)
+
+    def prepare_archived_batch(
+        self, client_id: str, operation: str, ids: tuple[str, ...],
+    ) -> dict[str, Any]:
+        batches = self._archived_batches
+        selection = self._runtime_call(batches.begin, client_id, operation, ids)
+        ordered = batches.order(selection)
+        return self._runtime_call(batches.install, selection, ordered)
+
+    def step_archived_batch(self, client_id: str, **kwargs: Any) -> dict[str, Any]:
+        return self._archived_batches.step(client_id, **kwargs)
 
     def close_thread(self, client_id: str, thread_id: str) -> dict[str, Any]:
         return self._thread_mutations.close_thread(client_id, thread_id)
@@ -1548,6 +1566,7 @@ class WebRuntimeController:
         self._events.run_attachment_cleanup(scope_key)
 
     def client_disconnected(self, client_id: str) -> None:
+        self._archived_batches.forget(client_id)
         self._lifecycle.client_disconnected(client_id)
 
     def client_transport_disconnected(self, client_id: str) -> None:
@@ -1560,6 +1579,7 @@ class WebRuntimeController:
         or profile here; a same-identity reconnect may still resume them.
         """
 
+        self._archived_batches.forget(client_id)
         self._lifecycle.client_transport_disconnected(client_id)
 
     def client_document_reissued(self, client_id: str) -> None:
@@ -1570,6 +1590,7 @@ class WebRuntimeController:
         before it can use document-scoped mutation recovery authority.
         """
 
+        self._archived_batches.forget(client_id)
         self._lifecycle.client_document_reissued(client_id)
 
     def document_intent_generation_floor(self, client_id: str) -> int:

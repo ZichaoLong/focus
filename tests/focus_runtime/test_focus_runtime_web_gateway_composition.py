@@ -239,6 +239,19 @@ class FocusRuntimeWebGatewayCompositionTests(unittest.TestCase):
                     [(expected_callback, expected_args, expected_kwargs)],
                 )
 
+    def test_archived_batch_keeps_hint_reads_external_and_steps_on_runtime_loop(self) -> None:
+        gateway, runtime, _, ingress, calls, outcome, _ = self._build()
+        ports = gateway._ports
+        ids = ("a", "b")
+        ports.prepare_archived_batch("tab", "delete", ids)
+        ingress.run_external_transaction.assert_called_once_with(
+            runtime.prepare_archived_batch, "tab", "delete", ids,
+        )
+        self.assertEqual(calls, [])
+        step = dict(operation="delete", thread_id="b", token="a" * 48, confirmation="删除 2 项")
+        self.assertIs(ports.step_archived_batch("tab", **step), outcome)
+        self.assertEqual(calls, [(runtime.step_archived_batch, ("tab",), step)])
+
     def test_staged_reads_keep_the_exact_ingress_dispatcher_mapping(self) -> None:
         (
             gateway,

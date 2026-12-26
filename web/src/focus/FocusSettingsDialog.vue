@@ -7,6 +7,8 @@ import Select from '../components/ui/Select.vue';
 import Button from '../components/ui/Button.vue';
 import Banner from '../components/ui/Banner.vue';
 import Icon from '../components/ui/Icon.vue';
+import FocusArchivedThreads from './FocusArchivedThreads.vue';
+import type { ArchivedBatchActions } from './mutations/archived-batch';
 import FocusDataRetentionSettings from './FocusDataRetentionSettings.vue';
 import type { DataRetentionOwner } from './client-state/data-retention';
 import FocusUpdateProgress from './FocusUpdateProgress.vue';
@@ -43,6 +45,7 @@ const props = defineProps<{
   permissionsProfileId: string;
   permissionsProfiles: { id: string; label: string }[];
   runtimeIdentity: FocusRuntimeIdentity | null;
+  archivedBatch: ArchivedBatchActions;
   archivedThreads: FocusThreadSummary[];
   archivedLoading: boolean;
   archivedTruncated: boolean;
@@ -98,8 +101,6 @@ function changeBookmarkLimit(value: string): void {
   setReadingLimit(Number(value));
   bookmarkLimit.value = readingLimit();
 }
-const deleteTarget = ref('');
-const deleteConfirmation = ref('');
 const updateSourceUrl = ref('');
 const updateCommit = ref('');
 const copyResult = ref<'idle' | 'copied' | 'failed'>('idle');
@@ -109,12 +110,11 @@ watch(
   () => props.open,
   (open, wasOpen) => {
     if (open && !wasOpen) void props.dataRetention?.refresh();
-    if (!open) {
-      deleteTarget.value = '';
-      deleteConfirmation.value = '';
-    } else if (!wasOpen && section.value === 'danger') {
+    if (open && !wasOpen && section.value === 'archived') {
+      emit('refreshArchived');
+    } else if (open && !wasOpen && section.value === 'danger') {
       emit('refreshBackendReset');
-    } else if (!wasOpen && section.value === 'updates') {
+    } else if (open && !wasOpen && section.value === 'updates') {
       emit('refreshUpdate');
     }
     if (open && props.updateStatus?.source.url) {
@@ -166,32 +166,6 @@ function requestBackendReset(): void {
   emit('confirmBackendReset', preview);
 }
 
-function canUnarchive(thread: FocusThreadSummary): boolean {
-  return props.connection === 'connected' && thread.action_capabilities?.unarchive === true;
-}
-
-function canDelete(thread: FocusThreadSummary): boolean {
-  return props.connection === 'connected' && thread.action_capabilities?.delete === true;
-}
-
-function requestDelete(thread: FocusThreadSummary): void {
-  if (!canDelete(thread)) return;
-  deleteTarget.value = thread.id;
-  deleteConfirmation.value = '';
-}
-
-function cancelDelete(): void {
-  deleteTarget.value = '';
-  deleteConfirmation.value = '';
-}
-
-function confirmDelete(): void {
-  if (!deleteTarget.value || deleteConfirmation.value.trim() !== deleteTarget.value) return;
-  const target = props.archivedThreads.find((thread) => thread.id === deleteTarget.value);
-  if (!target || !canDelete(target)) return;
-  emit('deleteThread', deleteTarget.value, deleteConfirmation.value.trim());
-}
-
 function setTheme(value: string): void {
   if (value === 'system' || value === 'light' || value === 'dark') {
     emit('setColorScheme', value);
@@ -219,6 +193,7 @@ function setComposerSendShortcut(value: string): void {
   <Dialog
     :open="open"
     title="Focus Web"
+    :size="section === 'archived' ? 'lg' : 'md'"
     :description="t('focus.settingsDescription')"
     @update:open="emit('update:open', $event)"
   >
@@ -375,71 +350,19 @@ function setComposerSendShortcut(value: string): void {
         <FocusDataRetentionSettings v-if="dataRetention" :owner="dataRetention" />
       </template>
 
-      <section v-else-if="section === 'archived'" class="archived-panel">
-        <div class="archived-heading">
-          <div>
-            <div class="settings-label">{{ t('focus.archived') }}</div>
-            <div class="settings-description">
-              {{ archivedTruncated
-                ? t('focus.archivedRecentDescription', { count: archivedLimit })
-                : t('focus.archivedDescription') }}
-            </div>
-          </div>
-          <Button size="sm" variant="secondary" :loading="archivedLoading" @click="emit('refreshArchived')">
-            <Icon name="refresh" size="sm" />
-            {{ t('focus.archivedRefresh') }}
-          </Button>
-        </div>
-        <div v-if="!archivedLoading && archivedThreads.length === 0" class="archived-empty">
-          {{ t('focus.archivedEmpty') }}
-        </div>
-        <div v-else class="archived-list">
-          <article v-for="thread in archivedThreads" :key="thread.id" class="archived-row">
-            <div class="archived-meta">
-              <strong>{{ thread.title }}</strong>
-              <span>{{ thread.cwd }}</span>
-              <code class="archived-thread-id">{{ thread.id }}</code>
-            </div>
-            <div
-              v-if="deleteTarget !== thread.id && (canUnarchive(thread) || canDelete(thread))"
-              class="archived-actions"
-            >
-              <Button
-                size="sm"
-                variant="secondary"
-                :loading="!!lifecycleBusyByThread[thread.id]"
-                v-if="canUnarchive(thread)"
-                @click="emit('unarchive', thread.id)"
-              >
-                {{ t('focus.unarchive') }}
-              </Button>
-              <Button v-if="canDelete(thread)" size="sm" variant="danger-soft" @click="requestDelete(thread)">
-                {{ t('focus.deletePermanently') }}
-              </Button>
-            </div>
-            <form v-else-if="canDelete(thread)" class="delete-confirm" @submit.prevent="confirmDelete">
-              <label>
-                <span>{{ t('focus.deleteConfirmLabel') }}</span>
-                <input v-model="deleteConfirmation" type="text" autocomplete="off" />
-              </label>
-              <div>
-                <Button type="button" size="sm" variant="secondary" @click="cancelDelete">
-                  {{ t('focus.cancel') }}
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="danger"
-                  :loading="!!lifecycleBusyByThread[thread.id]"
-                  :disabled="deleteConfirmation.trim() !== thread.id"
-                >
-                  {{ t('focus.deleteConfirm') }}
-                </Button>
-              </div>
-            </form>
-          </article>
-        </div>
-      </section>
+      <FocusArchivedThreads
+        v-else-if="section === 'archived'"
+        :archived-threads="archivedThreads"
+        :archived-loading="archivedLoading"
+        :archived-truncated="archivedTruncated"
+        :archived-limit="archivedLimit"
+        :lifecycle-busy-by-thread="lifecycleBusyByThread"
+        :archived-batch="archivedBatch"
+        :connection="connection"
+        @refresh-archived="emit('refreshArchived')"
+        @unarchive="emit('unarchive', $event)"
+        @delete-thread="(id, confirmation) => emit('deleteThread', id, confirmation)"
+      />
 
       <section v-else-if="section === 'updates'" class="about-panel">
         <p v-if="localDelivery" class="settings-description">{{ t('focus.localPackageUpdates') }}</p>
@@ -827,81 +750,6 @@ function setComposerSendShortcut(value: string): void {
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
 }
-.archived-panel,
-.archived-list,
-.archived-meta,
-.delete-confirm,
-.delete-confirm label {
-  display: flex;
-  flex-direction: column;
-}
-.archived-panel,
-.archived-list { gap: var(--space-3); }
-.archived-panel { container-type: inline-size; }
-.archived-heading,
-.archived-row,
-.archived-actions,
-.delete-confirm > div {
-  display: flex;
-  align-items: center;
-}
-.archived-heading,
-.archived-row { justify-content: space-between; gap: var(--space-4); }
-.archived-list {
-  max-height: min(52vh, 520px);
-  overflow-y: auto;
-}
-.archived-row {
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--color-line);
-}
-.archived-meta { min-width: 0; flex: 1; gap: 2px; }
-.archived-meta strong,
-.archived-meta span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.archived-thread-id {
-  display: block;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  cursor: text;
-  user-select: text;
-  -webkit-user-select: text;
-}
-.archived-meta span,
-.archived-meta code,
-.delete-confirm label {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-.archived-actions,
-.delete-confirm > div { gap: var(--space-2); }
-.archived-actions { flex: none; flex-wrap: wrap; }
-.delete-confirm { flex: 1; max-width: 420px; gap: var(--space-2); }
-.delete-confirm label { gap: var(--space-1); }
-.delete-confirm input {
-  width: 100%;
-  padding: var(--space-2);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-sm);
-  outline: none;
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font-family: var(--font-mono);
-}
-.delete-confirm input:focus {
-  border-color: var(--color-accent);
-  box-shadow: var(--p-focus-ring);
-}
-.archived-empty {
-  padding: var(--space-6) var(--space-3);
-  border-top: 1px solid var(--color-line);
-  color: var(--color-text-muted);
-  text-align: center;
-}
 .about-panel,
 .runtime-identity-card {
   display: flex;
@@ -1067,21 +915,6 @@ function setComposerSendShortcut(value: string): void {
 .backend-reset-empty {
   padding: var(--space-4) 0;
   text-align: center;
-}
-@container (max-width: 480px) {
-  .archived-heading,
-  .archived-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .archived-actions,
-  .delete-confirm > div {
-    justify-content: flex-end;
-  }
-  .delete-confirm {
-    width: 100%;
-    max-width: none;
-  }
 }
 @media (max-width: 640px) {
   .settings-row {

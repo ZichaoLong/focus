@@ -8,7 +8,9 @@ belong here rather than to a CLI, Feishu, or Web controller.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Callable, TypeAlias, TypedDict
 
 from bot.adapters.base import ThreadSummary
@@ -37,6 +39,7 @@ from bot.runtime_state import (
     BACKEND_THREAD_STATUS_UNKNOWN,
     FEISHU_RUNTIME_ATTACHED,
     LOADED_BACKEND_THREAD_STATUSES,
+    is_confirmed_inactive_backend_thread_status,
 )
 from bot.stores.interaction_lease_store import InteractionLeaseHolder
 from bot.stores.thread_runtime_lease_store import ThreadRuntimeLease
@@ -57,6 +60,41 @@ class ThreadLifecyclePolicyError(ValueError):
     """An expected, user-correctable lifecycle admission refusal."""
 
 
+class ArchivedTargetChanged(ThreadLifecyclePolicyError):
+    """The target is no longer verifiably an inactive archived thread."""
+
+
+def require_archived_summary(summary: ThreadSummary, thread_id: str) -> None:
+    """Use only the path reported by thread/read, including for remote Codex."""
+    raw = summary.path if isinstance(summary.path, str) else ""
+    path = PurePosixPath(raw.replace("\\", "/"))
+    if (
+        summary.ephemeral
+        or summary.thread_id != thread_id
+        or not is_confirmed_inactive_backend_thread_status(summary.status)
+        or not (path.is_absolute() or PureWindowsPath(raw).is_absolute())
+        or ".." in path.parts
+        or path.parent.name != "archived_sessions"
+    ):
+        raise ArchivedTargetChanged("Could not verify an inactive archived thread.")
+
+
+def _delete_dependency(error: Exception) -> bool:
+    """Only these local-store refusals precede destructive storage cleanup."""
+    if not isinstance(error, CodexRpcError) or error.method != "thread/delete":
+        return False
+    message = error.error.get("message")
+    if error.error.get("code") != -32600 or not isinstance(message, str):
+        return False
+    # The referenced rollout may belong to a spawned descendant of the root.
+    uuid = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+    return bool(re.fullmatch(
+        rf"cannot delete thread {uuid}: forked history still references it"
+        rf"|cannot delete thread while attached thread {uuid} exists; delete the attached thread first",
+        message,
+    ))
+
+
 class ThreadLifecycleResult(TypedDict, total=False):
     """Stable result DTO shared by local-control, Feishu, and Web surfaces."""
 
@@ -74,6 +112,7 @@ class ThreadLifecycleResult(TypedDict, total=False):
     outcome_detail: str
     focus_cleanup: str
     cleanup_errors: list[str]
+    delete_dependency: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +300,7 @@ class ThreadLifecycleService:
         thread_id: str,
         *,
         writer_holder: InteractionLeaseHolder | None = None,
+        archived_only: bool = False,
     ) -> ThreadLifecycleResult:
         normalized_thread_id = self._require_thread_id(thread_id)
         self._require_direct_thread_target(normalized_thread_id, operation="unarchive")
@@ -295,6 +335,8 @@ class ThreadLifecycleService:
                     f"`{format_binding_id(binding)}`" for binding in plan.bindings
                 )
             )
+        if archived_only:
+            self._require_archived_target(normalized_thread_id)
         try:
             summary = self._unarchive_thread(normalized_thread_id)
         except (TimeoutError, CodexRpcError, CodexRpcProtocolError) as exc:
@@ -325,6 +367,7 @@ class ThreadLifecycleService:
         thread_id: str,
         *,
         writer_holder: InteractionLeaseHolder | None = None,
+        archived_only: bool = False,
     ) -> ThreadLifecycleResult:
         normalized_thread_id = self._require_thread_id(thread_id)
         self._require_direct_thread_target(normalized_thread_id, operation="delete")
@@ -364,10 +407,12 @@ class ThreadLifecycleService:
             plan = self.local_binding_clear_plan_locked(normalized_thread_id)
             snapshot = self._binding_snapshot_locked(plan)
         self.require_binding_cleanup_allowed(plan, action_text="delete 该 thread")
+        if archived_only:
+            self._require_archived_target(normalized_thread_id)
         try:
             self._delete_thread(normalized_thread_id)
         except (TimeoutError, CodexRpcError, CodexRpcProtocolError) as exc:
-            return self._error_result(
+            result = self._error_result(
                 operation="delete",
                 thread_id=normalized_thread_id,
                 summary=effective_summary,
@@ -375,6 +420,9 @@ class ThreadLifecycleService:
                 live_runtime_owner=live_runtime_owner,
                 error=exc,
             )
+            if archived_only and result["upstream_outcome"] == UPSTREAM_OUTCOME_ERROR and _delete_dependency(exc):
+                result["delete_dependency"] = True
+            return result
         cleanup = self._cleanup_local_bindings_after_success(
             normalized_thread_id,
             plan.bindings,
@@ -554,6 +602,12 @@ class ThreadLifecycleService:
         if not normalized_thread_id:
             raise ThreadLifecyclePolicyError("thread_id 不能为空。")
         return normalized_thread_id
+
+    def _require_archived_target(self, thread_id: str) -> None:
+        # A stale UI row is insufficient. Re-read after the potentially slow
+        # cross-instance checks, just before dispatching the upstream RPC.
+        summary = self._require_direct_thread_target(thread_id, operation="archived batch")
+        require_archived_summary(summary, thread_id)
 
     def _require_direct_thread_target(
         self, thread_id: str, *, operation: str

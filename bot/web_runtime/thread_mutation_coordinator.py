@@ -18,7 +18,11 @@ from bot.codex_protocol.client import CodexRpcError
 from bot.goal_continuation_policy import goal_status_may_continue
 from bot.runtime_loop import RuntimeContextGuard
 from bot.runtime_state import is_confirmed_inactive_backend_thread_status
-from bot.thread_lifecycle_service import ThreadLifecyclePolicyError
+from bot.thread_lifecycle_service import (
+    ArchivedTargetChanged,
+    ThreadLifecyclePolicyError,
+    require_archived_summary,
+)
 from bot.turn_interrupt_audit import (
     TurnInterruptSource,
     record_turn_interrupt_dispatch_attempt,
@@ -613,27 +617,7 @@ class WebThreadMutationCoordinator:
         )
 
     def unarchive_thread(self, client_id: str, thread_id: str) -> dict[str, Any]:
-        self._runtime_context_guard()
-        normalized_client_id = require_connected_web_document(
-            self._documents,
-            client_id,
-        )
-        normalized_thread_id = require_web_thread_id(thread_id)
-        self._direct_targets.read(normalized_thread_id, operation="取消归档")
-        self._operations.raise_other_writer(
-            normalized_client_id,
-            normalized_thread_id,
-        )
-        return self._run_lifecycle_mutation(
-            normalized_client_id,
-            normalized_thread_id,
-            operation="unarchive",
-            call=lambda holder: self._ports.unarchive_thread(
-                normalized_thread_id,
-                writer_holder=holder,
-            ),
-            on_success=lambda result: result,
-        )
+        return self._mutate_archive_target(client_id, thread_id, operation="unarchive")
 
     def delete_thread(
         self,
@@ -642,38 +626,48 @@ class WebThreadMutationCoordinator:
         *,
         confirmation: str,
     ) -> dict[str, Any]:
-        self._runtime_context_guard()
-        normalized_client_id = require_connected_web_document(
-            self._documents,
-            client_id,
+        return self._mutate_archive_target(
+            client_id, thread_id, operation="delete", confirmation=confirmation,
         )
-        normalized_thread_id = require_web_thread_id(thread_id)
-        self._direct_targets.read(normalized_thread_id, operation="删除")
-        if str(confirmation or "").strip() != normalized_thread_id:
+
+    def run_archived_batch_item(
+        self, client_id: str, thread_id: str, operation: str,
+    ) -> dict[str, Any]:
+        """Called only after consuming an exact, confirmed batch step."""
+        if operation not in {"unarchive", "delete"}:
+            raise ValueError("Invalid archive batch operation")
+        return self._mutate_archive_target(
+            client_id, thread_id, operation=operation, archived_only=True,
+        )
+
+    def _mutate_archive_target(
+        self, client_id: str, thread_id: str, *, operation: str,
+        archived_only: bool = False, confirmation: str = "",
+    ) -> dict[str, Any]:
+        self._runtime_context_guard()
+        client_id = require_connected_web_document(self._documents, client_id)
+        thread_id = require_web_thread_id(thread_id)
+        deleting = operation == "delete"
+        snapshot = self._direct_targets.read(
+            thread_id, operation="删除" if deleting else "取消归档",
+        )
+        if archived_only:
+            require_archived_summary(snapshot.summary, thread_id)
+        elif deleting and str(confirmation or "").strip() != thread_id:
             raise WebRuntimeError(
                 "Delete confirmation must match the full thread id.",
                 code="delete_confirmation_required",
             )
-        self._operations.raise_other_writer(
-            normalized_client_id,
-            normalized_thread_id,
-        )
-        self._require_inactive_lifecycle_thread(
-            normalized_thread_id,
-            operation="delete",
-        )
+        self._operations.raise_other_writer(client_id, thread_id)
+        if deleting and not archived_only:
+            self._require_inactive_lifecycle_thread(thread_id, operation=operation)
+        mutate = self._ports.delete_thread if deleting else self._ports.unarchive_thread
         return self._run_lifecycle_mutation(
-            normalized_client_id,
-            normalized_thread_id,
-            operation="delete",
-            call=lambda holder: self._ports.delete_thread(
-                normalized_thread_id,
-                writer_holder=holder,
-            ),
-            on_success=lambda result: self._delete_success(
-                normalized_thread_id,
-                result,
-            ),
+            client_id,
+            thread_id,
+            operation=operation,
+            call=lambda holder: mutate(thread_id, writer_holder=holder, archived_only=archived_only),
+            on_success=lambda result: self._delete_success(thread_id, result) if deleting else result,
         )
 
     def interrupt(
@@ -837,6 +831,8 @@ class WebThreadMutationCoordinator:
         )
         try:
             result = call(self._operations.holder(client_id))
+        except ArchivedTargetChanged:
+            raise
         except ThreadLifecyclePolicyError as exc:
             raise WebRuntimeError(
                 str(exc),

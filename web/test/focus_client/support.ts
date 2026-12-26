@@ -708,6 +708,14 @@ export class FakeApi implements FocusWebApiPort {
     return this.unarchiveResult;
   }
 
+  async prepareArchivedBatch(): Promise<never> {
+    throw new Error('Unexpected archived batch');
+  }
+
+  async stepArchivedBatch(): Promise<never> {
+    throw new Error('Unexpected archived step');
+  }
+
   async deleteThread(): Promise<FocusLifecycleResult> {
     return this.deleteResult;
   }
