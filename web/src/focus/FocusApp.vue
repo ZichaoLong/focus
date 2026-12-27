@@ -86,6 +86,7 @@ const detailPanelLoadState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 let detailPanelLoadPromise: Promise<void> | null = null;
 const detailOpen = computed(() => detailSelection.value !== null);
 const conversationPaneRef = ref<InstanceType<typeof ConversationPane> | null>(null);
+const promptHistoryHost = shallowRef<HTMLElement | null>(null);
 // Derived from ConversationPane's existing surface mode; the shell only lends
 // the editor its navigation space and retains notices/interaction authority.
 const mobileEditorExpanded = ref(false);
@@ -1173,6 +1174,7 @@ onUnmounted(() => {
           </div>
           <FocusPromptTimingHistory v-if="client.api.promptTimings"
             :store="client.api.promptTimings" :thread-id="client.activeThreadId.value" />
+          <div v-if="isNarrowViewport" ref="promptHistoryHost" class="prompt-history-host" />
         </div>
         <ReadingModeControls
           v-if="readingMode"
@@ -1290,6 +1292,7 @@ onUnmounted(() => {
           :active-workspace-id="client.activeWorkspaceId.value"
           :session-title="activeSessionTitle"
           :conversation-toc="true"
+          :conversation-toc-host="promptHistoryHost"
           :conversation-toc-items="client.historyOutline.value"
           :conversation-toc-truncated="client.historyOutlineTruncated.value"
           :conversation-toc-has-more="client.historyOutlineHasMore.value"

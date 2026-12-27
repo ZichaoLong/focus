@@ -206,6 +206,7 @@ Without IntersectionObserver, the complete reply renders.
 Transcript rows and optional chunks own visibility for settled paginated replies. The renderer's
 independent node window is disabled for these replies.
 
+In narrow normal mode, Prompt history sits beside submission history to keep the first prompt and message actions visible.
 Normal and reading modes share two local preferences for prompt and reply controls. Each defaults to
 automatic selection by available pane width and can stay expanded as compact icons or use one menu.
 Revert and edit keeps its separate label and confirmation. Near this position starts with the current

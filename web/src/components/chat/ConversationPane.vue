@@ -156,6 +156,7 @@ const props = withDefaults(defineProps<{
   pr?: { number: number; state: string; url: string } | null;
   /** Enable the Prompt history button and dialog. */
   conversationToc?: boolean;
+  conversationTocHost?: HTMLElement | null;
   /** Externally owned conversation outline. When omitted, derive the outline
    *  from the detail turns currently rendered in this pane. */
   conversationTocItems?: ConversationTocItem[];
@@ -2082,6 +2083,7 @@ defineExpose({
       :session-id="sessionId"
       :narrow-viewport="narrowViewport"
       :inline-visible="!readingMode"
+      :trigger-host="mobileEditorExpanded ? null : conversationTocHost"
       :session-loading="sessionLoading"
       :truncated="conversationTocTruncated"
       :has-more="conversationTocHasMore"

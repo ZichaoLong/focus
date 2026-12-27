@@ -82,6 +82,12 @@ it.each([1280, 390])('defers diagnostic reads, displays cross-device and uncerta
     await page.locator('.gload').waitFor({ state: 'hidden' });
     const submitted = page.locator('.u-meta .prompt-time-label').first();
     await submitted.waitFor();
+    if (width === 390) {
+      const history = (await page.locator('.conversation-toolbar .toc-compact-trigger').boundingBox())!;
+      const body = (await page.locator('.panes').boundingBox())!;
+      expect(history.y + history.height).toBeLessThanOrEqual(body.y);
+      expect(history.x + history.width).toBeLessThanOrEqual(width);
+    }
     expect(await submitted.innerText()).not.toMatch(/Browser submitted|Codex recorded/);
     expect(requests.filter(path => path.includes('prompt-timings'))).toEqual([]);
     await submitted.click();

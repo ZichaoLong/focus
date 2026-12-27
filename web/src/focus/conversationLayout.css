@@ -42,6 +42,10 @@
   align-items: flex-start;
   font-size: var(--text-sm);
 }
+.prompt-history-host {
+  flex: none;
+  margin: 2px max(var(--space-3), var(--safe-right)) 0 auto;
+}
 .collapsed-sidebar-actions {
   display: flex;
   flex: none;

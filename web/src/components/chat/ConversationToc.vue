@@ -28,6 +28,7 @@ const props = defineProps<{
   narrowViewport?: boolean;
   /** Reading mode provides its own toolbar button for this dialog. */
   inlineVisible?: boolean;
+  triggerHost?: HTMLElement | null;
   sessionLoading?: boolean;
   /** The external outline stopped at its explicit prompt limit. */
   truncated?: boolean;
@@ -149,19 +150,21 @@ onBeforeUnmount(() => { nearby.reset(); emit('visibility', false); });
 </script>
 
 <template>
-  <Button
-    v-if="inlineVisible !== false"
-    :disabled="!dialogAvailable"
-    class="toc-compact-trigger"
-    :class="{ 'is-narrow': narrowViewport }"
-    variant="secondary"
-    size="sm"
-    aria-haspopup="dialog"
-    :aria-expanded="compactOpen"
-    @click="openCompactDialog"
-  >
-    {{ t('conversation.promptHistory') }}
-  </Button>
+  <Teleport :to="triggerHost ?? 'body'" :disabled="!triggerHost">
+    <Button
+      v-if="inlineVisible !== false"
+      :disabled="!dialogAvailable"
+      class="toc-compact-trigger"
+      :class="{ 'is-narrow': narrowViewport, 'in-toolbar': !!triggerHost }"
+      variant="secondary"
+      size="sm"
+      aria-haspopup="dialog"
+      :aria-expanded="compactOpen"
+      @click="openCompactDialog"
+    >
+      {{ t('conversation.promptHistory') }}
+    </Button>
+  </Teleport>
 
   <Dialog
     v-model:open="compactOpen"
@@ -236,6 +239,7 @@ onBeforeUnmount(() => { nearby.reset(); emit('visibility', false); });
   max-width: calc(100% - var(--space-8));
 }
 .toc-compact-trigger.is-narrow { top: var(--space-3); }
+.toc-compact-trigger.in-toolbar { position: static; max-width: none; min-height: 32px; }
 
 .directory-tabs { display: flex; padding: var(--space-2); gap: var(--space-1); flex-wrap: wrap; }
 time { flex: none; margin-inline-start: auto; font-size: var(--text-xs); color: var(--color-text-muted); }
