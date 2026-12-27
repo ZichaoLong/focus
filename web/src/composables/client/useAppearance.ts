@@ -66,6 +66,19 @@ function applyUiFontSize(value: number): void {
   document.documentElement.style.setProperty('--base-ui-font-size', `${clampUiFontSize(value)}px`);
 }
 
+export type LinkMode = 'auto' | 'compact' | 'menu';
+function readLinks(key: string): LinkMode {
+  const stored = safeGetString(key);
+  return stored === 'compact' || stored === 'menu' ? stored : 'auto';
+}
+const promptLinks = ref(readLinks(STORAGE_KEYS.promptLinks));
+const replyLinks = ref(readLinks(STORAGE_KEYS.replyLinks));
+function setLinks(key: 'promptLinks' | 'replyLinks', value: string) {
+  if (value !== 'compact' && value !== 'menu' && value !== 'auto') return;
+  (key === 'promptLinks' ? promptLinks : replyLinks).value = value;
+  safeSetString(STORAGE_KEYS[key], value);
+}
+
 const colorScheme = ref<ColorScheme>(loadColorScheme());
 const accent = ref<Accent>(loadAccent());
 const uiFontSize = ref<number>(loadUiFontSize());
@@ -160,6 +173,7 @@ export function useAppearance() {
     accent,
     uiFontSize,
     tableLayout,
+    promptLinks, replyLinks, setLinks,
     fastMoon,
     setColorScheme,
     setAccent,

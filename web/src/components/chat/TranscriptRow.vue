@@ -44,7 +44,7 @@ watch([element, empty], ([el, blank], _, onCleanup) => {
     :class="{ 'transcript-assistant': turn.role === 'assistant' }"
     :data-turn-id="turn.id"
     :data-raw-turn-id="turn.rawTurnId"
-    :data-prompt-id="turn.role === 'user' ? turn.id : undefined"
+    :data-prompt-id="turn.role === 'user' && !turn.injectedPrompt ? turn.id : undefined"
     :style="visible || empty ? undefined : { height: `${height ?? estimate}px` }">
     <slot v-if="visible && !empty" />
   </div>

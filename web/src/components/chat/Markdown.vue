@@ -378,7 +378,8 @@ const headings = computed(() => {
   return progressiveChunks.value?.flatMap(chunk => chunk.headings) ?? ordinaryReply.value.headings;
 });
 if (navigation) watch([mdRef, () => props.replyId, headings], ([root, id, entries], _, cleanup) => {
-  if (root && id && entries.length >= MIN_OUTLINE_HEADINGS) cleanup(navigation.register(id, root, entries));
+  if (root && id && !props.streaming) cleanup(navigation.register(id, root,
+    entries.length >= MIN_OUTLINE_HEADINGS ? entries : []));
 }, { flush: 'post' });
 
 // Copy state for local diff blocks (keyed by segment index).

@@ -1314,6 +1314,18 @@
           "symbol": "createFocusPromptHistory"
         },
         {
+          "path": "web/src/focus/messageAccess.ts",
+          "symbol": "createMessageAccess"
+        },
+        {
+          "path": "web/src/components/chat/messageJumps.ts",
+          "symbol": "useMessageJumps"
+        },
+        {
+          "path": "web/src/focus/nearbyPrompts.ts",
+          "symbol": "createNearbyPrompts"
+        },
+        {
           "path": "web/src/focus/transcriptRead.ts",
           "symbol": "readTranscriptTarget"
         },
@@ -1461,6 +1473,7 @@
         {
           "runner": "vitest",
           "targets": [
+            "web/test/message-navigation.test.ts",
             "web/test/conversation-history-navigation-surface.test.ts",
             "web/test/conversation-follow-frame.test.ts",
             "web/test/prompt-navigation-intent.test.ts",

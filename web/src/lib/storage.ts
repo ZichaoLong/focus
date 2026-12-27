@@ -34,6 +34,8 @@ export const STORAGE_KEYS = {
   composerWidth: 'focus-web.composer-width',
   detailPanelWidth: 'focus-web.detail-panel-width',
   tableLayout: 'focus-web.table-layout',
+  promptLinks: 'focus-web.prompt-links',
+  replyLinks: 'focus-web.reply-links',
   turnWindowLimit: 'focus-web.turn-window-limit',
   activityFaviconEnabled: 'focus-web.activity-favicon-enabled',
   composerSendShortcut: 'focus-web.composer-send-shortcut',

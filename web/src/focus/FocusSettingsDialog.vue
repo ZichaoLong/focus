@@ -88,7 +88,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { tableLayout, setTableLayout } = useAppearance();
+const { tableLayout, setTableLayout, promptLinks, replyLinks, setLinks } = useAppearance();
 
 const themeOptions = [
   { value: 'system', label: 'System' },
@@ -230,6 +230,19 @@ function setComposerSendShortcut(value: string): void {
             <div class="settings-description">{{ t('focus.languageDescription') }}</div>
           </div>
           <LanguageSwitcher />
+        </section>
+        <section v-for="key in (['promptLinks', 'replyLinks'] as const)" :key="key" class="settings-row">
+          <div>
+            <label :for="key" class="settings-label">{{ t('conversation.' + key) }}</label>
+            <div class="settings-description">{{ t('conversation.' + key + 'Help') }}</div>
+          </div>
+          <Select :id="key" class="settings-select" size="sm"
+            :model-value="key === 'promptLinks' ? promptLinks : replyLinks"
+            @update:model-value="setLinks(key, $event)">
+            <option value="auto">{{ t('conversation.linkAuto') }}</option>
+            <option value="compact">{{ t('conversation.linkCompact') }}</option>
+            <option value="menu">{{ t('conversation.linkMenu') }}</option>
+          </Select>
         </section>
         <section class="settings-row">
           <label for="chat-table-layout" class="settings-label">{{ t('focus.tableLayout') }}</label>

@@ -13,6 +13,7 @@ import ThinkingBlock from './ThinkingBlock.vue';
 import ActivityNotice from './ActivityNotice.vue';
 import CronNotice from './CronNotice.vue';
 import PromptTime from './PromptTime.vue';
+import MessageLinks from './MessageLinks.vue';
 import ReplyTime from './ReplyTime.vue';
 import AuthMedia from './AuthMedia.vue';
 import AttachmentChip from './AttachmentChip.vue';
@@ -646,7 +647,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
             <div v-else class="u-text">{{ turn.text }}</div>
           </div>
           <div v-if="turn.createdAt || turn.itemId || (turn.text.trim().length > 0 && !turn.contentDeferred)" class="u-meta">
-            <button v-if="historyEditAvailable && turn.rawTurnId && turn.itemId"
+            <button v-if="historyEditAvailable && !turn.injectedPrompt && turn.rawTurnId && turn.itemId"
               type="button" class="u-edit"
               :aria-label="t('focus.revertAndEdit')"
               :title="t('focus.revertAndEditHelp')"
@@ -663,6 +664,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
               <Icon v-else name="check" size="sm" />
             </button>
             <PromptTime :turn="turn" />
+            <MessageLinks v-if="replyNavigation && !turn.injectedPrompt && turn.itemId" :turn="turn" />
           </div>
         </div>
         <div
@@ -743,15 +745,7 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
               <Icon v-else name="check" size="sm" />
             </button>
           </template>
-          <template v-if="replyNavigation && readable">
-            <button type="button" class="a-cpbtn reply-action" @click="replyNavigation.go(turn.id, 'start')">
-              <Icon name="arrow-up" size="sm" />{{ t('conversation.replyStart') }}
-            </button>
-            <button v-if="replyNavigation.hasOutline(turn.id)" type="button" class="a-cpbtn reply-action"
-              aria-haspopup="dialog" @click="replyNavigation.open(turn.id)">
-              <Icon name="list" size="sm" />{{ t('conversation.replyOutline') }}
-            </button>
-          </template>
+          <MessageLinks v-if="replyNavigation && readable" :turn="turn" />
         </div>
       </div>
       </TranscriptRow>
@@ -1098,11 +1092,6 @@ function isStreamingRenderBlock(turn: ChatTurn, block: { sourceIndex: number }):
   opacity: 1;
   color: var(--color-accent);
   background: var(--hover);
-}
-.a-cpbtn.reply-action { gap: var(--space-1); font-size: var(--text-sm); opacity: 1; }
-@container (max-width: 374px) {
-  .a-msg-ft .reply-action :deep(svg) { display: none; }
-  .a-msg-ft .reply-action { padding-inline: var(--space-1); margin-inline: 0; }
 }
 .a-cpbtn svg {
   display: block;

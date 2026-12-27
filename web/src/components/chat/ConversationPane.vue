@@ -1,6 +1,9 @@
 <!-- apps/kimi-web/src/components/chat/ConversationPane.vue -->
 <script setup lang="ts">
 import { threadReading, saveReadingBookmark } from './readingBookmark';
+import { useMessageJumps } from './messageJumps';
+import ReadingReturn from './ReadingReturn.vue';
+import type { MessageAccess } from '../../focus/messageAccess';
 import { provideReplyNavigation } from './replyNavigation';
 import ReplyOutline from './ReplyOutline.vue';
 import { toolGroupFor, canScrollVertically, captureTranscriptScrollAnchor, restoreTranscriptScrollAnchor, type TranscriptScrollAnchor } from './transcriptScrollAnchor';
@@ -37,6 +40,7 @@ const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   turns: ChatTurn[];
+  messageAccess?: MessageAccess;
   sessionId?: string;
   threadBookmarks?: boolean;
   /** Draft/attachment scope for the composer. It may differ from sessionId
@@ -447,7 +451,7 @@ function tocTitle(turn: ChatTurn): string {
 // The TOC is keyed by user query: one entry per user turn, not per turn/block.
 const localConversationTocItems = computed<ConversationTocItem[]>(() =>
   props.turns
-    .filter((turn) => turn.role === 'user')
+    .filter((turn) => turn.role === 'user' && !turn.injectedPrompt)
     .map((turn, index) => ({
       id: turn.id,
       role: turn.role,
@@ -532,6 +536,15 @@ function handleComposerDraftState(hasDraft: boolean): void {
 const panesRef = ref<HTMLElement | null>(null);
 const following = ref(true);
 const replyTopInset = () => props.readingMode ? 8 : 54;
+const jumps = useMessageJumps(props, {
+  pane: () => panesRef.value, top: replyTopInset, land: beginLanding,
+  claim: () => {
+    claimOrdinaryScrollAuthority();
+    props.cancelTailContext?.();
+    historyAutoLoadArmed.value = false;
+    abandonScrollbarDrag();
+  },
+});
 const replyNavigation = provideReplyNavigation(panesRef, following, replyTopInset, async (id, target) => {
   const fence = claimOrdinaryScrollAuthority();
   props.cancelTailContext?.();
@@ -544,17 +557,18 @@ const replyNavigation = provideReplyNavigation(panesRef, following, replyTopInse
   const anchor: TranscriptScrollAnchor = { id, offset: inset, scrollTop: pane.scrollTop };
   if (target === 'start') {
     const row = findTurnTarget(pane, id);
-    const body = row?.querySelector('[data-reply-body]');
+    const body = row?.querySelector('[data-reply-body], .u-bub') ?? (row?.matches('.u-bub') ? row : null);
     if (!row || !body) return;
     const top = body.getBoundingClientRect().top;
     // Keep following if the entire reply is already in view at the live tail.
     if (following.value && distanceFromBottom() <= 1 && top >= pane.getBoundingClientRect().top + inset) return;
     anchor.offset -= top - row.getBoundingClientRect().top;
-  } else if (!replyNavigation.hasOutline(id)) return;
+  } else if (typeof target === 'number' && !replyNavigation.hasOutline(id)) return;
   if (typeof target === 'number') {
     anchor.node = target;
     anchor.nodeOffset = inset;
   }
+  jumps.remember();
   beginLanding(pane, anchor, target === 'end');
 });
 const chatLayout = ref<HTMLElement | null>(null);
@@ -1234,7 +1248,10 @@ const promptNavigation = createPromptNavigationIntent<
 
 async function scrollToTurn(turnId: string): Promise<boolean> {
   historyAutoLoadArmed.value = false;
-  return promptNavigation.navigate(turnId);
+  const before = jumps.position();
+  const installed = await promptNavigation.navigate(turnId);
+  if (installed && before) jumps.remember(before);
+  return installed;
 }
 
 /** Scroll an already-installed history result without invoking Prompt lookup. */
@@ -1602,6 +1619,7 @@ function scrollWriteFenceIsCurrent(fence: ScrollWriteFence): boolean {
 
 /** Stop every non-Prompt viewport writer, including an in-flight native smooth. */
 function cancelOrdinaryScrollWrites(): void {
+  jumps.cancel();
   latestReturn?.abort();
   clearTimeout(landingTimer);
   landingAnchor.value = null;
@@ -2037,6 +2055,7 @@ defineExpose({
       ref="conversationTocRef"
       :items="displayedConversationTocItems"
       :get-active-turn-id="getActivePromptId"
+      :historical="viewingHistory"
       :session-id="sessionId"
       :narrow-viewport="narrowViewport"
       :inline-visible="!readingMode"
@@ -2052,6 +2071,7 @@ defineExpose({
       @search="handleConversationSearch"
     />
 
+    <ReadingReturn v-if="!mobileEditorExpanded" />
     <div ref="chatLayout" class="chat-layout">
       <div
         :ref="bindChatPane"
@@ -2376,6 +2396,7 @@ defineExpose({
 }
 
 .conversation-actions { display: contents; }
+.con:has(.reading-return) :deep(.toc-compact-trigger) { margin-top: 36px; }
 /* Keep controls outside the measured transcript so its end marker still
    represents the visible tail during live updates and host resume. */
 .reading-actions {

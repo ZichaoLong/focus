@@ -11,9 +11,10 @@ const PROMPTS_PER_BATCH = 20;
 const READS_PER_BATCH = 8;
 
 function prompt(turn: ChatTurn): Prompt | null {
-  if (turn.role !== 'user' || !turn.rawTurnId || !turn.itemId) return null;
+  if (turn.role !== 'user' || turn.injectedPrompt || !turn.rawTurnId || !turn.itemId) return null;
   const normalized = normalizedPromptTitle(turn.text);
   return { id: turn.id, rawTurnId: turn.rawTurnId, itemId: turn.itemId, role: 'user', no: 0,
+    at: turn.promptTiming?.submittedAtMs ?? turn.codexRecordedAtMs,
     title: normalized.title, titleTruncated: normalized.truncated,
     recent: false, pageCursor: null };
 }

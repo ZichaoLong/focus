@@ -3,11 +3,25 @@ import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Dialog from '../ui/Dialog.vue';
 import Icon from '../ui/Icon.vue';
+import { messageJumpsKey } from './messageJumps';
+import type { JumpAction } from '../../focus/messageAccess';
 import { replyNavigationKey, type ReplyTarget } from './replyNavigation';
 
 defineProps<{ bottom: number }>();
 const { t } = useI18n();
-const { dialog, floating, inset, open, go } = inject(replyNavigationKey)!;
+const { dialog, floating, inset, open, go, hasOutline } = inject(replyNavigationKey)!;
+const jumps = inject(messageJumpsKey, null);
+const activeRow = computed(() => jumps?.row(dialog.value?.id ?? floating.value ?? ''));
+const prompt = computed(() => activeRow.value?.role === 'user');
+const title = computed(() => t(prompt.value ? 'conversation.promptJump'
+  : hasOutline(activeRow.value?.id ?? '') ? 'conversation.replyOutline' : 'conversation.replyJump'));
+const actions = computed<JumpAction[]>(() => !activeRow.value?.itemId || !jumps?.access() ? []
+  : prompt.value ? ['previous_prompt', 'final_answer', 'next_prompt'] : ['related_prompt', 'first_prompt']);
+function jump(action: JumpAction) {
+  const row = activeRow.value;
+  dialog.value = undefined;
+  if (row) void jumps?.jump(row, action);
+}
 const expanded = ref(new Set<number>());
 
 watch(dialog, value => {
@@ -35,15 +49,20 @@ function select(target: ReplyTarget) {
 <template>
   <button v-if="floating" type="button" class="reply-outline-trigger"
     :style="{ bottom: `${bottom + inset}px` }" aria-haspopup="dialog" :aria-expanded="!!dialog"
-    :title="t('conversation.replyOutline')" :aria-label="t('conversation.replyOutline')" @click="open(floating)">
+    :title="title" :aria-label="title" @click="open(floating)">
     <Icon name="list" />
   </button>
-  <Dialog :open="!!dialog" :title="t('conversation.replyOutline')" :padded="false"
+  <Dialog :open="!!dialog" :title="title" :padded="false"
     :initial-focus="dialog?.current === undefined ? '.reply-outline-start' : '[aria-current=location]'"
     @update:open="dialog = undefined">
-    <nav v-if="dialog" class="reply-outline" :aria-label="t('conversation.replyOutline')">
+    <nav v-if="dialog" class="reply-outline" :aria-label="title">
       <button class="reply-outline-start" type="button" @click="select('start')">
         <Icon name="arrow-up" size="sm" />{{ t('conversation.replyStart') }}
+      </button>
+      <button v-for="action in actions" :key="action" type="button" @click="jump(action)">
+        <Icon :name="action === 'previous_prompt' ? 'chevron-up' : action === 'next_prompt' ? 'chevron-down'
+          : action === 'final_answer' ? 'message' : action === 'first_prompt' ? 'user' : 'undo'" size="sm" />
+        {{ t('conversation.' + action) }}
       </button>
       <div v-if="visible?.length" class="reply-sections">
         <div v-for="entry in visible" :key="entry.node" class="reply-section"
@@ -61,7 +80,7 @@ function select(target: ReplyTarget) {
         </div>
       </div>
       <button type="button" @click="select('end')">
-        <Icon name="arrow-down" size="sm" />{{ t('conversation.replyEnd') }}
+        <Icon name="arrow-down" size="sm" />{{ t(prompt ? 'conversation.promptEnd' : 'conversation.replyEnd') }}
       </button>
     </nav>
   </Dialog>
@@ -84,7 +103,7 @@ function select(target: ReplyTarget) {
   cursor: pointer;
 }
 .reply-outline-trigger:hover { color: var(--color-accent); }
-.reply-outline { padding: 0 var(--space-2) var(--space-2); }
+.reply-outline { max-height: 76dvh; overflow-y: auto; padding: 0 var(--space-2) var(--space-2); }
 .reply-outline button {
   display: flex;
   align-items: center;

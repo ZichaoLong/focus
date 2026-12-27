@@ -719,7 +719,8 @@ it('offers a start action for a short reply without turning a single heading int
   try {
     const row = page.locator(latestReply);
     await row.locator('.md h2').first().waitFor();
-    await row.getByRole('button', { name: 'Read from start' }).click();
+    await row.getByRole('button', { name: 'Reply navigation' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Read from start' }).click();
     expect(await row.locator('.markdown-chunk').count()).toBe(0);
     expect(await row.getByRole('button', { name: 'Reply outline' }).count()).toBe(0);
     expect(await page.locator('.reply-outline-trigger').count()).toBe(0);
@@ -790,7 +791,11 @@ it('keeps copying and outline navigation local to each reply, including prose wi
     expect(await row.getByRole('button', { name: 'Reply outline' }).count()).toBe(0);
     await row.getByRole('button', { name: 'Read from start' }).click();
     await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain paragraph 0 ')).toBe(true);
-    expect(await trigger.count()).toBe(0);
+    await trigger.click();
+    await page.getByRole('dialog', { name: 'Reply navigation' }).getByRole('button', { name: 'End of reply' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain paragraph 219 ')).toBe(true);
+    await row.getByRole('button', { name: 'Read from start' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain paragraph 0 ')).toBe(true);
     await page.locator('.panes').hover();
     await page.mouse.wheel(0, -450);
     await expect.poll(() => visibleText(page, earlier + ' p', 'Last paragraph.')).toBe(true);

@@ -1,6 +1,8 @@
 <!-- apps/kimi-web/src/components/chat/ConversationToc.vue -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { createNearbyPrompts } from '../../focus/nearbyPrompts';
+import { messageJumpsKey } from './messageJumps';
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ChatTurn } from '../../types';
 import Button from '../ui/Button.vue';
@@ -14,6 +16,7 @@ export interface ConversationTocItem {
   role: ChatTurn['role'];
   no: number;
   title: string;
+  at?: number;
 }
 
 const props = defineProps<{
@@ -21,6 +24,7 @@ const props = defineProps<{
   /** Read the viewport when the history dialog needs its current prompt. */
   getActiveTurnId: () => string | null;
   sessionId?: string;
+  historical?: boolean;
   narrowViewport?: boolean;
   /** Reading mode provides its own toolbar button for this dialog. */
   inlineVisible?: boolean;
@@ -43,11 +47,41 @@ const emit = defineEmits<{
   visibility: [visible: boolean];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const jumps = inject(messageJumpsKey, null);
+const nearby = createNearbyPrompts();
+const local = ref(false);
+const menu = ref<InstanceType<typeof Menu>>();
+const displayed = computed(() => local.value ? nearby.items() : props.items);
+function stamp(ms: number) {
+  return new Date(ms).toLocaleString(locale.value, {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+async function loadNearby(side?: 'older' | 'newer') {
+  const access = jumps?.access();
+  const edge = side === 'older' ? nearby.rows.value[0] : nearby.rows.value.at(-1);
+  const origin = side ? edge : jumps?.center();
+  if (!access || !origin) { nearby.error.value = true; return; }
+  await nearby.load(access, origin, side);
+  await nextTick();
+  if (!compactOpen.value || !local.value) return;
+  const target = side ? origin.id : nearby.active.value;
+  const item = [...(menu.value?.el?.querySelectorAll<HTMLElement>('[data-prompt]') ?? [])]
+    .find(el => el.dataset.prompt === target);
+  item?.scrollIntoView({ block: side === 'older' ? 'end' : side === 'newer' ? 'start' : 'center' });
+}
+function switchDirectory(value: boolean) {
+  local.value = value;
+  nearby.reset();
+  emit('visibility', !value);
+  if (value) void loadNearby();
+}
+watch(() => jumps?.access(), () => { if (compactOpen.value) switchDirectory(false); });
 
 const compactOpen = ref(false);
 const dialogAvailable = computed(() => Boolean(props.sessionId) && !props.sessionLoading);
-const activeTurnId = computed(() => compactOpen.value ? props.getActiveTurnId() : null);
+const activeTurnId = computed(() => local.value ? nearby.active.value : compactOpen.value ? props.getActiveTurnId() : null);
 let selectionGeneration = 0;
 const selecting = ref<string | null>(null);
 
@@ -60,7 +94,10 @@ async function selectItem(turnId: string): Promise<void> {
   selecting.value = turnId;
   try {
     let installed = true;
-    if (props.selectTarget) installed = await props.selectTarget(turnId);
+    if (local.value) {
+      const row = nearby.rows.value.find(item => item.id === turnId);
+      installed = !!row && !!await jumps?.jump(row);
+    } else if (props.selectTarget) installed = await props.selectTarget(turnId);
     else emit('select', turnId);
     if (installed && generation === selectionGeneration) compactOpen.value = false;
   } finally {
@@ -86,17 +123,20 @@ watch(
   compactOpen,
   (isOpen, wasOpen) => {
     if (wasOpen && !isOpen) {
+      if (selecting.value && local.value) jumps?.cancel();
+      nearby.reset();
       selectionGeneration += 1;
       selecting.value = null;
     }
-    emit('visibility', isOpen);
+    if (isOpen) switchDirectory(!!props.historical && !!jumps?.access());
+    else emit('visibility', false);
   },
   { flush: 'sync' },
 );
 
 defineExpose({ openCompactDialog });
 
-onBeforeUnmount(() => emit('visibility', false));
+onBeforeUnmount(() => { nearby.reset(); emit('visibility', false); });
 </script>
 
 <template>
@@ -120,7 +160,12 @@ onBeforeUnmount(() => emit('visibility', false));
     :padded="false"
     size="md"
   >
-    <Menu class="toc-compact-list" :aria-label="t('conversation.toc')">
+    <div v-if="jumps?.access()" class="directory-tabs">
+      <Button v-for="mode in [false, true]" :key="String(mode)" size="sm"
+        :variant="mode === local ? 'secondary' : 'ghost'" :aria-pressed="mode === local"
+        @click="switchDirectory(mode)">{{ t(mode ? 'conversation.nearby' : 'conversation.recent') }}</Button>
+    </div>
+    <Menu class="toc-compact-list" ref="menu" :aria-label="t('conversation.toc')">
       <MenuItem
         v-if="searchVisible"
         :size="narrowViewport ? 'lg' : 'md'"
@@ -129,8 +174,13 @@ onBeforeUnmount(() => emit('visibility', false));
         <Icon name="search" size="sm" />
         <span>{{ t('conversation.searchConversation') }}</span>
       </MenuItem>
+      <MenuItem v-if="local && nearby.older.value" :disabled="nearby.loading.value" @click="loadNearby('older')">
+        {{ t('conversation.olderPrompts') }}
+      </MenuItem>
       <MenuItem
-        v-for="item in items"
+        v-for="item in displayed"
+        :data-prompt="item.id"
+        :aria-current="activeTurnId === item.id ? 'location' : undefined"
         :key="item.id"
         :active="activeTurnId === item.id"
         :aria-busy="selecting === item.id"
@@ -138,13 +188,19 @@ onBeforeUnmount(() => emit('visibility', false));
         @click="selectItem(item.id)"
       >
         <span class="toc-compact-number">{{ item.no }}</span>
-        <span class="toc-compact-title">{{ item.title }}</span>
+        <span class="toc-compact-title">{{ item.title || t('conversation.attachmentPrompt') }}</span>
+        <time v-if="item.at !== undefined" :title="new Date(item.at).toLocaleString()">{{ stamp(item.at) }}</time>
+      </MenuItem>
+      <MenuItem v-if="local && nearby.newer.value" :disabled="nearby.loading.value" @click="loadNearby('newer')">
+        {{ t('conversation.newerPrompts') }}
       </MenuItem>
     </Menu>
-    <p v-if="!items.length && !hasMore && !loadingMore" class="toc-empty" role="status">
+    <p v-if="local && nearby.loading.value" class="toc-empty" role="status">{{ t('conversation.locatingPrompt') }}</p>
+    <Button v-else-if="local && nearby.error.value" variant="ghost" @click="loadNearby()">{{ t('conversation.jumpFailed') }}</Button>
+    <p v-else-if="!displayed.length && (local || (!hasMore && !loadingMore))" class="toc-empty" role="status">
       {{ t('conversation.noPrompts') }}
     </p>
-    <div v-if="selecting || truncated || hasMore" class="toc-compact-footer">
+    <div v-if="selecting || (!local && (truncated || hasMore))" class="toc-compact-footer">
       <p v-if="selecting" class="toc-compact-truncated" role="status">{{ t('conversation.locatingPrompt') }}</p>
       <p v-else-if="truncated" class="toc-compact-truncated">
         {{ t('conversation.tocTruncated') }}
@@ -172,6 +228,8 @@ onBeforeUnmount(() => emit('visibility', false));
 }
 .toc-compact-trigger.is-narrow { top: var(--space-3); }
 
+.directory-tabs { display: flex; padding: var(--space-2); gap: var(--space-1); flex-wrap: wrap; }
+time { flex: none; margin-inline-start: auto; font-size: var(--text-xs); color: var(--color-text-muted); }
 .toc-compact-list {
   width: 100%;
   max-height: min(60vh, 520px);

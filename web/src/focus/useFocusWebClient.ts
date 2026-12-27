@@ -27,6 +27,7 @@ import { createFocusProjectionSync } from './focusProjectionSync';
 import type { FocusProjectionSync } from './focusProjectionSync';
 import { createFocusHistoryNavigation } from './focusHistoryNavigation';
 import { createFocusTranscript } from './focusTranscript';
+import { createMessageAccess } from './messageAccess';
 import { createFocusPromptHistory } from './focusPromptHistory';
 import {
   createFocusNavigationProfile,
@@ -529,6 +530,22 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   // one bounded historical detail page.
   void snapshotTurns;
   const turns = computed(() => transcript.showingSaved.value || transcript.enabled.value ? transcript.visibleTurns.value : historyNavigation.visibleTurns.value);
+  const messageScope = () => {
+    const thread = activeThreadId.value;
+    const current = snapshot.value;
+    return transcript.enabled.value && !transcript.showingSaved.value && !navigation.isDisposed
+      && !authRequired.value && !documentReloadRequired.value && current?.thread.id === thread
+      ? { thread, epoch: current.runtime_epoch } : null;
+  };
+  const messageIdentity = computed(() => JSON.stringify(messageScope()));
+  const messageAccess = computed(() => {
+    const key = messageIdentity.value;
+    if (key === 'null' || !api.messageNavigation) return undefined;
+    return createMessageAccess(api, () => {
+      const current = messageScope();
+      return messageIdentity.value === key ? current : null;
+    }, transcript.locate);
+  });
   const viewingHistory = computed(() => transcript.enabled.value
     ? transcript.historical.value : historyNavigation.historyWindow.value !== null);
   const composerScopeId = navigation.composerScopeId;
@@ -1306,6 +1323,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     loadingMoreError: computed(() => transcript.enabled.value ? !!transcript.error.value : historyNavigation.error.value),
     historyHasMore: computed(() => transcript.showingSaved.value || transcript.enabled.value ? transcript.hasOlder.value : historyNavigation.hasMore.value),
     transcript,
+    messageAccess,
     viewingHistory,
     historyOutline: computed(() => transcript.enabled.value ? promptHistory.outline.value : historyNavigation.outline.value),
     historyOutlineTruncated: computed(() => transcript.enabled.value ? promptHistory.truncated.value : historyNavigation.outlineTruncated.value),

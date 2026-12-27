@@ -47,7 +47,7 @@ function bottomInset(root: HTMLElement, pane: DOMRect) {
   return 12;
 }
 
-/** One outline dialog per pane. Only mounted replies with sections register. */
+/** One outline dialog per pane. Only mounted message bodies register. */
 export function provideReplyNavigation(
   pane: Ref<HTMLElement | null>,
   following: Readonly<Ref<boolean>>,
@@ -70,7 +70,8 @@ export function provideReplyNavigation(
         const box = root.getBoundingClientRect();
         if (box.top > center || box.bottom <= center) continue;
         // Take account of wrapped footer actions on very narrow screens.
-        const footer = root.closest('.a-msg')?.querySelector('.reply-action[aria-haspopup]');
+        const footer = root.closest('.a-msg, .u-turn')?.querySelector('.message-links');
+        if (box.height < bounds.height - topInset() && !replies.get(id)?.headings.length) continue;
         if (footer && footer.getBoundingClientRect().bottom <= bounds.bottom) break;
         active = id;
         inset.value = bottomInset(root, bounds);
@@ -125,7 +126,7 @@ export function provideReplyNavigation(
     hideFloating();
     replies.clear();
   });
-  const api = { schedule, register, hasOutline: (id: string) => replies.has(id), floating, inset, dialog, open, go };
+  const api = { schedule, register, hasOutline: (id: string) => !!replies.get(id)?.headings.length, floating, inset, dialog, open, go };
   provide(replyNavigationKey, api);
   return api;
 }

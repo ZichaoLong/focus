@@ -53,6 +53,7 @@ export function boundRecentFullTurns(
 }
 
 export interface FocusHistoryPrompt {
+  at?: number;
   id: string;
   role: 'user';
   no: number;

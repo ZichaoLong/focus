@@ -153,7 +153,8 @@ describe('ConversationPane bounded history navigation surface', () => {
     expect(owner).not.toContain('scrollIntoView');
     expect(owner).toContain('stopScrollWrites: stopPromptCompetingScrollWrites');
     expect(owner).toContain('onActivityChange: onPromptNavigationActivity');
-    expect(handlers).toContain('return promptNavigation.navigate(turnId);');
+    expect(handlers).toContain('await promptNavigation.navigate(turnId);');
+    expect(handlers).toContain('if (installed && before) jumps.remember(before);');
     expect(handlers).toContain('return promptNavigation.navigateRendered(turnId);');
     expect(app).toContain(':cancel-conversation-toc-target="client.cancelHistoryPromptTarget"');
     expect(client).toContain('cancelHistoryPromptTarget: () => { transcript.cancelTarget(); historyNavigation.cancelDetailIntent(); }');

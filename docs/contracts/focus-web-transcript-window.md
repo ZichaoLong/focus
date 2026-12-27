@@ -206,6 +206,15 @@ Without IntersectionObserver, the complete reply renders.
 Transcript rows and optional chunks own visibility for settled paginated replies. The renderer's
 independent node window is disabled for these replies.
 
+Normal and reading modes share two local preferences for prompt and reply controls. Each defaults to
+automatic selection by available pane width and can stay expanded as compact icons or use one menu.
+Revert and edit keeps its separate label and confirmation. Near this position starts with the current
+prompt and up to ten on each side, pages both ways and evicts at the other end beyond 200. It is separate
+from recent prompts and preferred in historical views. Show known submission or recorded times.
+Jumps reuse loaded rows or replace the same transcript window and retain one return anchor. Gestures,
+new jumps and identity changes supersede old requests. Long prompts and long replies without headings
+share the floating start/end control. Cross-message lookups require reliable online paginated records.
+
 Every settled, nonempty assistant text reply offers “Read from start” in its footer. This jumps
 to the start of the reply including any introduction. Historical and saved replies without timestamps
 also qualify. Streaming text, standalone reasoning and tool records have no reading actions.

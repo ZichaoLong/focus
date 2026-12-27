@@ -1206,6 +1206,7 @@ onUnmounted(() => {
           :reading-mode="readingMode"
           :reading-mode-enabled="canEnterReadingMode"
           :turns="client.turns.value"
+          :message-access="client.messageAccess.value"
           :session-id="client.activeThreadId.value"
           :composer-session-id="client.composerScopeId.value"
           :history-edit-available="client.connection.value === 'connected' && !client.actionBusy.value && !client.historyEditPrompt.value"
