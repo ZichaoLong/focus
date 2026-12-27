@@ -2050,6 +2050,10 @@
           "symbol": "read_message_navigation"
         },
         {
+          "path": "bot/web_runtime/conversation_search.py",
+          "symbol": "search_messages"
+        },
+        {
           "path": "bot/web_runtime/thread_inspection_wire.py",
           "symbol": "encode_thread_inspection_json"
         },
@@ -2085,6 +2089,7 @@
           "runner": "pytest",
           "targets": [
             "tests/web_runtime/test_message_navigation.py",
+            "tests/web_runtime/test_conversation_search.py",
             "tests/test_web_thread_inspection.py",
             "tests/web_runtime/test_thread_inspection_gateway.py"
           ]

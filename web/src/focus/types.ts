@@ -715,15 +715,36 @@ export interface FocusConversationSearchMatchRange {
   end: number;
 }
 
+export interface SearchFilters {
+  scope: FocusWebWireEnum<'search_scope'>;
+  after_ms?: number;
+  before_ms?: number;
+  include_process?: true;
+  include_unknown?: true;
+}
+
+export interface FocusFilteredOccurrence extends FocusConversationSearchOccurrence {
+  kind: FocusWebWireEnum<'search_message_kind'>;
+  time_ms: number | null;
+}
+
+export interface FocusFilteredPage extends FocusThreadConversationSearchPage {
+  occurrences: FocusFilteredOccurrence[];
+  scanned: number;
+}
+
 export interface FocusConversationSearchOccurrence {
+  kind?: FocusWebWireEnum<'search_message_kind'>;
+  time_ms?: number | null;
   turn_id: string;
   item_id: string;
   snippet: string;
   snippet_match_range: FocusConversationSearchMatchRange;
-  turn_cursor: string;
+  turn_cursor: string | null;
 }
 
 export interface FocusThreadConversationSearchPage extends FocusCoordinates {
+  scanned?: number;
   thread_id: string;
   query: string;
   cursor: string | null;

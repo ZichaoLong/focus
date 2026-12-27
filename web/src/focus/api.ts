@@ -33,7 +33,7 @@ import type {
   FocusForkResult,
   FocusHistoryEditPrompt,
   FocusThreadList,
-  FocusThreadConversationSearchPage, FocusMessageNavigationPage, FocusMessageNavigationQuery,
+  FocusThreadConversationSearchPage, SearchFilters, FocusMessageNavigationPage, FocusMessageNavigationQuery,
   FocusThreadScope,
   FocusThreadSnapshot,
   FocusThreadToolDetailScanPage,
@@ -301,6 +301,7 @@ export interface FocusWebApiPort {
     query: string,
     cursor?: string | null,
     signal?: AbortSignal,
+    filters?: SearchFilters,
   ): Promise<FocusThreadConversationSearchPage>;
   startThread(input: {
     text: string;
@@ -866,9 +867,15 @@ export class FocusWebApi implements FocusWebApiPort {
     query: string,
     cursor: string | null = null,
     signal?: AbortSignal,
+    filters?: SearchFilters,
   ): Promise<FocusThreadConversationSearchPage> {
     const normalizedQuery = query.trim();
     const params = new URLSearchParams({ query: normalizedQuery });
+    if (filters) {
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined) params.set(key, String(value));
+      }
+    }
     if (cursor !== null) params.set('cursor', cursor);
     return this.request(
       'thread_conversation_search',
@@ -877,6 +884,7 @@ export class FocusWebApi implements FocusWebApiPort {
         threadId,
         normalizedQuery,
         cursor,
+        filters,
       ),
       'conversation search page',
       { parameters: { thread_id: threadId }, query: params, signal },

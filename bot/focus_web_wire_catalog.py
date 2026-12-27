@@ -460,6 +460,8 @@ FOCUS_WEB_EVENTS: Final = (
 )
 
 FOCUS_WEB_ENUMS: Final = (
+    _enum("search_scope", "all prompts replies final"),
+    _enum("search_message_kind", "prompt reply process final"),
     _enum("message_navigation_action", "previous_prompt next_prompt related_prompt first_prompt final_answer nearby_prompts"),
     _enum('prompt_first_output_status', 'not_recorded pending observed interrupted unassociated not_observed'),
     _enum('prompt_timing_result', 'unconfirmed succeeded known_no_effect outcome_unknown'),
@@ -846,6 +848,14 @@ FOCUS_WEB_RECORDS: Final = (
         "message_navigation_page", "FocusMessageNavigationPage",
         "runtime_epoch revision thread_id turn_id item_id action cursor turns next_cursor scanned",
         "action:message_navigation_action",
+    ),
+    _record(
+        "filtered_search_occurrence", "FocusFilteredOccurrence",
+        "turn_id item_id snippet snippet_match_range turn_cursor kind time_ms", "kind:search_message_kind",
+    ),
+    _record(
+        "filtered_search_page", "FocusFilteredPage",
+        "runtime_epoch revision thread_id query cursor occurrences next_cursor scanned",
     ),
     _record(
         "conversation_search_match_range",

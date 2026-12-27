@@ -126,7 +126,12 @@ class WebGatewayThreadInspectionMixin:
         request: web.Request,
     ) -> web.Response:
         client_id = self._required_client_id(request)
-        query, cursor = request_decoder.decode_conversation_search_query(request.query)
+        options = {}
+        if "scope" in request.query:
+            query, cursor, filters = request_decoder.decode_filtered_search(request.query)
+            options = {"filters": filters, "enrich": self._prompt_timings.enrich}
+        else:
+            query, cursor = request_decoder.decode_conversation_search_query(request.query)
         return _inspection_json_response(
             await self._staged_document_request_to_thread(
                 self._ports.prepare_conversation_search,
@@ -135,5 +140,6 @@ class WebGatewayThreadInspectionMixin:
                 request.match_info["thread_id"],
                 query=query,
                 cursor=cursor,
+                **options,
             )
         )

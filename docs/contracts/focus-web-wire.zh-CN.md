@@ -285,10 +285,15 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
   start/resume runtime。legacy/unknown history mode 明确 unavailable，且不得 fallback 到完整
   `thread/read` 或 rollout replay。
 - `GET /api/threads/{thread_id}/conversation-search` 是同一 paginated/direct-target 边界内的只读“搜索对话”
-  endpoint。query 必须恰好包含一项 `query`，可选一项 `cursor`，且禁止其他 key 或重复项；规范化 query 为
-  1..256 个 Unicode code points，non-empty opaque cursor 最多 4,096 个字符且不得带首尾空白；违反该
-  closed shape 时以 `invalid_conversation_search_query` fail closed。搜索与详情都不预留 writer、turn、
-  runtime、lifecycle、goal 或 approval authority。
+  endpoint。保留仅 `query`（1..256 Unicode 字符）与可选 `cursor` 的基础查询。浏览器指定
+  `scope=all|prompts|replies|final` 时可附 `after_ms`（含）、`before_ms`（不含）、
+  `include_unknown=true` 和仅适用于 all/replies 的 `include_process=true`。时间为非负整数毫秒。
+  只在有时间条件时允许空 query。禁止重复或额外字段，cursor 最多 4096 字符且不得有首尾空白。
+  普通关键词调用上游搜索并逐条核验 userMessage / agentMessage 及时间。过程回复为 commentary，
+  默认排除。纯时间或含过程的查询分页读取条目。仅最终回复还须核实 completed 和最后一条显式
+  final_answer，空正文不回退。时间优先使用可靠关联的提交时间，其次为原生条目记录时间。
+  回复用完成时间，缺失时用开始时间。无时间的消息在有时间条件时须显式选择才纳入。
+  搜索与详情不授予写权限。无效查询返回 `invalid_conversation_search_query`。
 - Python 只能发布 catalog 内的 event type。未知 type 必须在 revision 增加和 fan-out 之前被拒绝。
 - `settings_changed` 只表示 durable settings 可能已更新，且不是 thread-scoped。事件不得携带 settings 副本、generation
   或 mutation settlement；browser 只能据此重新读取 authoritative settings endpoint。durable commit 后 event 发布失败
@@ -425,6 +430,9 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
   chrome（宽屏 ChatHeader 或窄屏 top bar 的线程动作菜单），且 browser 必须同时看到 `export=true` 与
   `history_mode=paginated`；legacy/unknown thread 不展示该入口，endpoint
   仍独立重验 direct、non-ephemeral 与 paginated history，不能把 presentation 条件当 authority。
+- 带 scope 时 `FocusFilteredPage` 增加本批 `scanned`，`FocusFilteredOccurrence` 增加 `kind`
+  和可空的 `time_ms`，仅按条目定位时 turn_cursor 可为 null。无关键词时匹配范围为 {0,0}。
+  有 next_cursor 的空页不代表搜索结束。继续读取须沿用原条件、线程和观察版本。
 - `FocusConversationSearchMatchRange` 是 exact `{start, end}`；两者必须是 snippet 内非空、递增的 UTF-16
   character boundaries。`FocusConversationSearchOccurrence` 必须恰好携
   `{turn_id, item_id, snippet, snippet_match_range, turn_cursor}`；
@@ -459,10 +467,8 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
   app-server 已持久化的 `aggregatedOutput`，不能恢复其约 1 MiB head/tail persistence boundary 已丢失的中段；FileChange
   full 原样投影 whole `changes[]`，`change_index` 只用于 initial focus。上游单个 FileChange item 在到达 Focus 前的
   传输体积、以及用户显式请求的 full source browser residency，都不在有界 preview 保证内。
-- conversation-search response 只投影当前 query/cursor 对应的一页：最多 20 条 user/steer 或每 turn 最终
-  assistant occurrence；每条 snippet 最多 1,024 个 Unicode code points，并携 UTF-16 character-boundary
-  match range 与 opaque turn cursor。tool、diff、reasoning、plan、MCP 与 subagent 内容不进入搜索；序列化
-  response 的 Focus 硬上限为 64 KiB。该 endpoint 不承诺完整全文索引，也不承担 Prompt outline。
+- conversation-search 每页最多 20 个提问、追加提问或回复命中，每条片段最多 1024 个 Unicode 字符。
+  工具、diff、推理、计划、MCP 和子任务详情不参与。序列化上限 64 KiB，不保留全文索引。
 - 正文补读协商后可返回可选的 `tool_pages`，顺序接在普通 `turns` 之后。
   每页含 `turn_id`、真实请求 `cursor` 和按源顺序排列的 `items`。工具成员携 ID 与状态。
   协商 `X-Focus-Folded-Tools: 2` 时，`[itemId, null]` 表示已核实的空推理，原位置保留用于重读。

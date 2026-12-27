@@ -21,6 +21,7 @@ from bot.codex_protocol.client import (
 from bot.runtime_loop import RuntimeContextGuard
 from bot.stores.web_writer_profile_store import WebWriterProfile
 from bot.web_runtime.contract import WebRuntimeError
+from bot.web_runtime.conversation_search import SearchFilters, search_messages
 from bot.web_runtime.direct_thread_target_coordinator import (
     WebDirectThreadTargetCoordinator,
     require_web_direct_thread_snapshot,
@@ -112,6 +113,8 @@ class WebThreadConversationSearchPreparation:
     deadline: float
     runtime_epoch: str
     revision: int
+    filters: SearchFilters | None = None
+    enrich: Callable[..., Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,8 +526,11 @@ class WebThreadInspectionService:
         *,
         query: str,
         cursor: str | None = None,
+        filters: SearchFilters | None = None,
+        enrich: Callable[..., Any] | None = None,
     ) -> WebThreadConversationSearchPreparation:
-        normalized_query = self._require_query(query)
+        time_only = filters and (filters.after_ms is not None or filters.before_ms is not None) and query == ""
+        normalized_query = "" if time_only else self._require_query(query)
         normalized_cursor = self._require_search_cursor(cursor)
         (
             normalized_client_id,
@@ -541,7 +547,7 @@ class WebThreadInspectionService:
         return WebThreadConversationSearchPreparation(
             client_id=normalized_client_id,
             thread_id=normalized_thread_id,
-            query=normalized_query,
+            query=normalized_query, filters=filters, enrich=enrich,
             cursor=normalized_cursor,
             document=document,
             observation=observation,
@@ -559,6 +565,21 @@ class WebThreadInspectionService:
             prepared,
             operation="search conversation",
         )
+        if prepared.filters:
+            if not prepared.enrich:
+                raise RuntimeError("Missing prompt timing reader")
+            page_data = search_messages(
+                self._message_reader(prepared), prepared.query, prepared.filters, prepared.cursor,
+                search=self._ports.search_thread_occurrences, enrich=prepared.enrich,
+            )
+            self._remaining(prepared.deadline, operation="conversation search")
+            payload = {"thread_id": prepared.thread_id, "runtime_epoch": prepared.runtime_epoch,
+                       "revision": prepared.revision, **page_data}
+            self._require_encoded_limit(payload, limit=_SEARCH_RESPONSE_MAX_BYTES,
+                                        code="conversation_search_response_too_large",
+                                        message="This conversation search page exceeds the Focus Web response limit.")
+            return WebThreadInspectionEffect(snapshot=snapshot, payload=payload)
+
         page = self._ports.search_thread_occurrences(
             prepared.thread_id,
             search_term=prepared.query,

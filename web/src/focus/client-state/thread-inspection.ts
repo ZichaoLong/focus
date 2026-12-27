@@ -313,7 +313,7 @@ export function createThreadInspection(options: ThreadInspectionOptions) {
     searchNavigationPending = true;
     try {
       const anchorId = await options.resolveTurnCursorTarget(
-        occurrence.turn_cursor,
+        occurrence.turn_cursor ?? '',
         occurrence.turn_id,
         occurrence.item_id,
       );

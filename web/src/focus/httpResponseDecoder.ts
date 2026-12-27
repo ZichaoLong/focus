@@ -33,7 +33,7 @@ import type {
   FocusRequestResponseResult,
   FocusRuntimeIdentity,
   FocusThreadList,
-  FocusThreadConversationSearchPage, FocusMessageNavigationPage, FocusMessageNavigationQuery,
+  FocusThreadConversationSearchPage, SearchFilters, FocusMessageNavigationPage, FocusMessageNavigationQuery,
   FocusThreadSnapshot,
   FocusThreadSummary,
   FocusThreadToolDetailFull,
@@ -1145,22 +1145,32 @@ export function decodeMessageNavigation(value: unknown, thread: string,
   return value as unknown as FocusMessageNavigationPage;
 }
 
-function isConversationSearchOccurrence(value: unknown): boolean {
-  if (
-    !isRequiredRecord('conversation_search_occurrence', value)
-    || !hasExactRequiredFields('conversation_search_occurrence', value)
-  ) return false;
+function isConversationSearchOccurrence(value: unknown, filters?: SearchFilters, timeOnly = false): boolean {
+  if (filters) {
+    if (!isRequiredRecord('filtered_search_occurrence', value) || !hasExactRequiredFields('filtered_search_occurrence', value)
+      || !isFocusWebWireEnum('search_message_kind', value.kind)
+      || (value.time_ms !== null && (!isNonNegativeSafeInteger(value.time_ms) || value.time_ms > 8_640_000_000_000_000))
+      || (value.kind === 'process' && !filters.include_process)
+      || (filters.scope === 'final') !== (value.kind === 'final')
+      || (filters.scope === 'prompts' && value.kind !== 'prompt')
+      || (filters.scope === 'replies' && value.kind === 'prompt')) return false;
+    if (value.time_ms === null) {
+      if ((filters.after_ms !== undefined || filters.before_ms !== undefined) && !filters.include_unknown) return false;
+    } else if ((filters.after_ms !== undefined && value.time_ms < filters.after_ms)
+      || (filters.before_ms !== undefined && value.time_ms >= filters.before_ms)) return false;
+  } else if (!isRequiredRecord('conversation_search_occurrence', value)
+    || !hasExactRequiredFields('conversation_search_occurrence', value)) return false;
   if (!isNonEmptyTrimmedString(value.turn_id)) return false;
   if (!isNonEmptyTrimmedString(value.item_id)) return false;
   if (typeof value.snippet !== 'string' || Array.from(value.snippet).length > 1024) return false;
-  if (!isExactCursor(value.turn_cursor)) return false;
+  if (!(filters && value.turn_cursor === null) && !isExactCursor(value.turn_cursor)) return false;
   const range = value.snippet_match_range;
   if (
     !isRequiredRecord('conversation_search_match_range', range)
     || !hasExactRequiredFields('conversation_search_match_range', range)
     || !isNonNegativeSafeInteger(range.start)
     || !isNonNegativeSafeInteger(range.end)
-    || range.start >= range.end
+    || (timeOnly ? range.start !== 0 || range.end !== 0 : range.start >= range.end)
   ) return false;
   return isUtf16Boundary(value.snippet, range.start)
     && isUtf16Boundary(value.snippet, range.end);
@@ -1171,25 +1181,28 @@ export function decodeFocusThreadConversationSearchPage(
   expectedThreadId: string,
   expectedQuery: string,
   expectedCursor: string | null,
+  filters?: SearchFilters,
 ): FocusThreadConversationSearchPage | null {
   if (!isNonEmptyTrimmedString(expectedThreadId)) return null;
   if (
-    !isNonEmptyTrimmedString(expectedQuery)
+    (!isNonEmptyTrimmedString(expectedQuery) && !(filters && !expectedQuery
+      && (filters.after_ms !== undefined || filters.before_ms !== undefined)))
     || Array.from(expectedQuery).length > 256
   ) return null;
   if (expectedCursor !== null && !isExactCursor(expectedCursor)) return null;
-  if (
-    !isRequiredRecord('thread_conversation_search_page', value)
-    || !hasExactRequiredFields('thread_conversation_search_page', value)
-    || !hasCoordinates(value)
-  ) return null;
+  if (filters) {
+    if (!isRequiredRecord('filtered_search_page', value) || !hasExactRequiredFields('filtered_search_page', value)
+      || !isNonNegativeSafeInteger(value.scanned)) return null;
+  } else if (!isRequiredRecord('thread_conversation_search_page', value)
+    || !hasExactRequiredFields('thread_conversation_search_page', value)) return null;
+  if (!hasCoordinates(value)) return null;
   if (value.thread_id !== expectedThreadId || value.query !== expectedQuery) return null;
   if (value.cursor !== expectedCursor) return null;
   if (value.next_cursor !== null && !isExactCursor(value.next_cursor)) return null;
   if (
     !Array.isArray(value.occurrences)
     || value.occurrences.length > 20
-    || !value.occurrences.every(isConversationSearchOccurrence)
+    || !value.occurrences.every(item => isConversationSearchOccurrence(item, filters, !expectedQuery))
   ) return null;
   return value as unknown as FocusThreadConversationSearchPage;
 }

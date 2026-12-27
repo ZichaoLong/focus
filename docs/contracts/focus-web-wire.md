@@ -423,12 +423,17 @@ Their fields, limits and non-renewing session rule follow the [submission time c
   `thread/read` or rollout replay.
 - `GET /api/threads/{thread_id}/conversation-search` is the read-only
   “conversation search” endpoint inside the same paginated/direct-target
-  boundary. Its query has exactly one `query`, at most one `cursor`, no other
-  keys, and no duplicates. The normalized query contains 1..256 Unicode code
-  points. A non-empty opaque cursor contains at most 4,096 characters and has
-  no surrounding whitespace. A violation of this closed shape fails as
-  `invalid_conversation_search_query`. Neither search nor detail reserves
-  writer, turn, runtime, lifecycle, goal, or approval authority.
+  boundary. The basic form takes a query of 1..256 Unicode characters and an optional cursor.
+  With `scope=all|prompts|replies|final`, allow optional nonnegative millisecond bounds
+  `after_ms` (inclusive) and `before_ms` (exclusive), `include_unknown=true` and, for all or replies,
+  `include_process=true`. Empty queries require a time bound. No duplicate or extra keys are allowed.
+  Cursors have at most 4096 characters without surrounding whitespace. Ordinary keyword queries verify
+  native candidates against userMessage or agentMessage records and item times. Commentary is optional
+  and off by default. Time-only and process searches page through records. Final-only also requires
+  a completed turn and the last explicit nonempty final_answer, with no fallback from an empty answer.
+  Prompt time uses reliably linked submission then native recording time. Reply time uses completion
+  then start. With a time range, unknown times require explicit inclusion. Search and detail grant no
+  write authority. Invalid queries return `invalid_conversation_search_query`.
 - Python may publish only catalogued event types. It rejects an unknown type before
   incrementing the revision or fanning out the event.
 - `settings_changed` says only that durable settings may have changed and is not
@@ -647,6 +652,9 @@ closing the panel lets the current request finish, sends no further requests and
   `history_mode=paginated`. Legacy or unknown threads do not show that entry;
   the endpoint independently rechecks direct, non-ephemeral, paginated history,
   so the presentation condition is never authority.
+- With scope, `FocusFilteredPage` adds batch `scanned` and `FocusFilteredOccurrence` adds `kind`
+  and nullable `time_ms`. Item-only locators can have null turn_cursor. Time-only ranges use {0,0}.
+  Empty pages with next_cursor allow continuation under the same query, thread and observation.
 - `FocusConversationSearchMatchRange` is exactly `{start, end}`, with a
   non-empty increasing range on UTF-16 character boundaries inside the
   snippet. `FocusConversationSearchOccurrence` carries exactly
@@ -705,13 +713,9 @@ closing the panel lets the current request finish, sends no further requests and
   FileChange item in transit before Focus receives it, and browser residency
   for explicitly requested full source, are outside the bounded-preview
   guarantee.
-- A conversation-search response projects only the current query/cursor page:
-  at most 20 user/steer or per-turn final-assistant occurrences. Each snippet
-  contains at most 1,024 Unicode code points and carries a UTF-16
-  character-boundary match range and an opaque turn cursor. Tools, diffs,
-  reasoning, plans, MCP, and subagent content are excluded. Focus caps the
-  serialized response at 64 KiB. This endpoint promises neither a complete
-  full-text index nor the Prompt outline.
+- A conversation-search page returns up to 20 prompt, steer or reply occurrences with up to 1024
+  Unicode characters per excerpt. Tools, diffs, reasoning, plans, MCP and subagent detail are excluded.
+  The serialized response is capped at 64 KiB. No persistent full-text index is maintained.
 - Tool-output character budgets and omission counts use Unicode code points in
   decoded strings, not UTF-16 code units or encoded bytes. A conceptual LF
   between adjacent line-array entries counts as one code point.

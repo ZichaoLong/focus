@@ -14,6 +14,7 @@ from aiohttp import web
 
 from bot.focus_web_wire_catalog import FOCUS_WEB_ENUM_BY_NAME
 from bot.web_runtime.contract import WebRuntimeError
+from bot.web_runtime.conversation_search import SearchFilters
 from bot.web_runtime.turn_window import parse_turn_window_limit
 
 
@@ -117,6 +118,34 @@ def decode_message_navigation_query(query: object) -> dict[str, str]:
             or any(not v or v != v.strip() or len(v) > 4096 for v in values.values())):
         raise WebRuntimeError(message, code="invalid_message_navigation", status=400)
     return values
+
+
+def decode_filtered_search(query: object) -> tuple[str, str | None, SearchFilters]:
+    message = "Choose a search scope and provide a keyword or time range."
+    code = "invalid_conversation_search_query"
+    values = _decode_exact_query(
+        query, required=frozenset({"scope", "query"}),
+        optional=frozenset({"after_ms", "before_ms", "include_process", "include_unknown", "cursor"}),
+        code=code, message=message,
+    )
+    def timestamp(name: str) -> int | None:
+        raw = values.get(name)
+        if raw is None:
+            return None
+        if len(raw) > 16 or not _CANONICAL_UNSIGNED_DECIMAL_RE.fullmatch(raw) or int(raw) > 8_640_000_000_000_000:
+            raise WebRuntimeError(message, code=code, status=400)
+        return int(raw)
+
+    term, scope, cursor = values["query"].strip(), values["scope"], values.get("cursor")
+    after, before = timestamp("after_ms"), timestamp("before_ms")
+    if (scope not in FOCUS_WEB_ENUM_BY_NAME["search_scope"].values or len(term) > 256
+            or (not term and after is None and before is None)
+            or (after is not None and before is not None and after >= before)
+            or (cursor is not None and (not cursor or cursor != cursor.strip() or len(cursor) > 4096))
+            or any(key in values and values[key] != "true" for key in ("include_process", "include_unknown"))
+            or ("include_process" in values and scope not in ("all", "replies"))):
+        raise WebRuntimeError(message, code=code, status=400)
+    return term, cursor, SearchFilters(scope, after, before, "include_process" in values, "include_unknown" in values)
 
 
 def decode_conversation_search_query(query: object) -> tuple[str, str | None]:

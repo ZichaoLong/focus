@@ -1273,12 +1273,14 @@ class WebRuntimeController:
         *,
         query: str,
         cursor: str | None = None,
+        **options: Any,
     ) -> WebThreadConversationSearchPreparation:
         return self._thread_inspection.prepare_conversation_search(
             client_id,
             thread_id,
             query=query,
             cursor=cursor,
+            **options,
         )
 
     def prepare_prompt(

@@ -44,7 +44,7 @@ export function useMessageJumps(props: {
       const box = row.getBoundingClientRect();
       return box.height > 0 && box.bottom > rect.top && box.top < rect.bottom;
     });
-    const row = visible.find(el => el.getBoundingClientRect().bottom >= rect.top + rect.height / 2) ?? visible.at(-1);
+    const row = visible.find(el => el.getBoundingClientRect().bottom >= rect.top + rect.height * 0.5) ?? visible.at(-1);
     return props.turns.find(turn => turn.id === row?.dataset.turnId);
   }
   async function jump(origin: MessageRef, action?: JumpAction, restore?: TranscriptScrollAnchor) {

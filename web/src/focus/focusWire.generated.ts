@@ -452,6 +452,18 @@ export function focusWebEndpointPath(
 }
 
 export const FOCUS_WEB_ENUMS = {
+  "search_scope": [
+    "all",
+    "prompts",
+    "replies",
+    "final"
+  ],
+  "search_message_kind": [
+    "prompt",
+    "reply",
+    "process",
+    "final"
+  ],
   "message_navigation_action": [
     "previous_prompt",
     "next_prompt",
@@ -1676,6 +1688,35 @@ export const FOCUS_WEB_RECORDS = {
     "enumFields": {
       "action": "message_navigation_action"
     }
+  },
+  "filtered_search_occurrence": {
+    "typescriptType": "FocusFilteredOccurrence",
+    "requiredFields": [
+      "turn_id",
+      "item_id",
+      "snippet",
+      "snippet_match_range",
+      "turn_cursor",
+      "kind",
+      "time_ms"
+    ],
+    "enumFields": {
+      "kind": "search_message_kind"
+    }
+  },
+  "filtered_search_page": {
+    "typescriptType": "FocusFilteredPage",
+    "requiredFields": [
+      "runtime_epoch",
+      "revision",
+      "thread_id",
+      "query",
+      "cursor",
+      "occurrences",
+      "next_cursor",
+      "scanned"
+    ],
+    "enumFields": {}
   },
   "conversation_search_match_range": {
     "typescriptType": "FocusConversationSearchMatchRange",
