@@ -60,6 +60,16 @@ def test_reload_sync_cannot_claim_service_receipt_or_change_original_time(record
     assert original['result'] == 'outcome_unknown'
 
 
+def test_search_can_read_submission_time_without_recording_an_observation(recorder):
+    recorder.begin(IDENTITY, 'document', 'thread-1', STAMP)
+    recorder.flush()
+    before = recorder.store.detail(IDENTITY)
+    row = user_row()
+    recorder.enrich({'thread_id': 'thread-1', 'turns': [row]}, record_link=False)
+    assert row['promptTiming']['submittedAtMs'] == STAMP
+    assert recorder.store.detail(IDENTITY) == before
+
+
 def test_exact_item_mapping_survives_restart_and_does_not_follow_fork(recorder, tmp_path):
     recorder.begin(IDENTITY, 'document', 'thread-1', STAMP)
     recorder.flush()

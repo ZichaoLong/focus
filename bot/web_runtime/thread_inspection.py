@@ -79,7 +79,7 @@ class WebThreadInspectionPorts:
     capture_connection_generation: Callable[[], int]
     run_if_connection_generation: Callable[[int, Callable[[], Any]], Any]
     live_transcript_item: Callable[[str, str, str], dict[str, Any] | None]
-    list_thread_turns: Callable[..., ThreadTurnsPage] | None = None
+    list_thread_turns: Callable[..., ThreadTurnsPage]
     attachment_url_for_path: Callable[..., str] | None = None
     attachment_url_for_id: Callable[[str], str] | None = None
 
@@ -510,8 +510,6 @@ class WebThreadInspectionService:
         )
 
     def _message_reader(self, prepared: WebMessageNavigationPreparation | WebThreadConversationSearchPreparation) -> MessageReader:
-        if self._ports.list_thread_turns is None:
-            raise RuntimeError("Missing Web turn reader")
         return MessageReader(
             prepared.thread_id, prepared.connection_generation,
             lambda: self._remaining(prepared.deadline, operation="read messages"),

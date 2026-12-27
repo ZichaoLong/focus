@@ -356,12 +356,12 @@ class WebPromptTimingRecorder:
             self.enqueue(self.store.attach, event.get('thread_id', ''), copy.deepcopy(fresh))
         return event
 
-    def enrich(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def enrich(self, payload: dict[str, Any], *, record_link: bool = True) -> dict[str, Any]:
         thread_id = payload.get('thread_id') or (payload.get('thread') or {}).get('id')
         rows = payload.get('turns')
         if thread_id and isinstance(rows, list):
             try:
-                self.store.attach(thread_id, rows)
+                self.store.attach(thread_id, rows, record_link=record_link)
             except Exception:
                 logger.warning('Prompt time summary unavailable', exc_info=True)
         return payload

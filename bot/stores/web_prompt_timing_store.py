@@ -137,16 +137,16 @@ class WebPromptTimingStore:
                               (thread_id,)).fetchall()
             return [self._decode(row) for row in rows]
 
-    def attach(self, thread_id: str, rows: list[dict[str, Any]]) -> None:
+    def attach(self, thread_id: str, rows: list[dict[str, Any]], *, record_link: bool = True) -> None:
         users = [row for row in rows if row.get('role') == 'user']
-        if not users:
+        if not users or (not record_link and not self.path.exists()):
             return
         with self._connection() as db:
             for row in users:
                 client_message_id = row.get('clientUserMessageId', '')
                 submission_id = client_message_id.removeprefix('focus-web:') if isinstance(client_message_id, str) else ''
                 turn_id, item_id = row.get('rawTurnId', ''), row.get('itemId', '')
-                if submission_id and turn_id and item_id:
+                if record_link and submission_id and turn_id and item_id:
                     db.execute("""UPDATE submissions SET turn_id=?,item_id=?,result='succeeded',updated_at_ms=?
                         WHERE id=? AND thread_id=? AND received_at_ms IS NOT NULL
                         AND (item_id='' OR (item_id=? AND turn_id=?))

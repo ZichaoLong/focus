@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 
+from bot.web_runtime.conversation_search import SearchFilters
 from bot.web_runtime.thread_inspection_wire import encode_thread_inspection_json
 from tests.web_runtime.gateway_harness import WebGatewayHarness
 
@@ -215,6 +216,20 @@ class ThreadInspectionGatewayTests(WebGatewayHarness):
             self.tool_detail_calls[-1][1],
             {"view": "preview", "change_index": None, "cursor": "opaque-page"},
         )
+
+    async def test_filtered_search_accepts_time_only_and_admits_closed_fields(self) -> None:
+        await self._authenticate()
+        doc = await self._register_document(resume_client_id="filter", incarnation_id="filter-doc")
+        url = f"{self.endpoint}/api/threads/t/conversation-search?query=&scope=prompts&after_ms=12"
+        for suffix, status in (("&before_ms=21&include_unknown=true", 200), ("&scope=all", 400),
+                               ("&include_process=true", 400), ("&after_ms=1", 400), ("&before_ms=12", 400)):
+            async with self.session.get(url + suffix, headers=self._client_headers(doc)) as response:
+                self.assertEqual(response.status, status)
+        self.assertEqual(len(self.search_calls), 1)
+        options = self.search_calls[0][1]
+        self.assertEqual(options["filters"], SearchFilters("prompts", 12, 21, include_unknown=True))
+        self.assertEqual(options["query"], "")
+        self.assertTrue(callable(options["enrich"]))
 
     async def test_conversation_search_normalizes_query_and_preserves_cursor(self) -> None:
         await self._authenticate()

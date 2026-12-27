@@ -55,6 +55,34 @@ def test_empty_batch_repeated_matches_and_utf16():
     assert found[0]["snippet_match_range"] == {"start": 2, "end": 4}
 
 
+def test_keyword_excerpt_excludes_attachment_metadata_even_if_it_also_matches():
+    raw = ('[[focus.attachments.v1]]\n[{"name":"secret.txt"}]\n[[/focus.attachments.v1]]'
+           '\n[[focus.user_request]]\n😀 secret')
+    reader = history([entry("t", "q", content=[{"type": "text", "text": raw}])])
+    offsets = (raw.index("secret"), raw.rindex("secret") + 1)
+    matches = [ThreadSearchOccurrence("t", "q", raw, (at, at + 6), "0") for at in offsets]
+    found = query(reader, SearchFilters("prompts"), "secret", matches=matches)["occurrences"]
+    assert len(found) == 1
+    assert found[0]["snippet"] == "😀 secret"
+    assert found[0]["snippet_match_range"] == {"start": 3, "end": 9}
+
+
+def test_string_only_keyword_continuation_can_resume_mid_candidate_page():
+    reader = history([entry("t", "q", content=[{"type": "text", "text": "needle"}]),
+                      *(entry("t", str(i), "commandExecution") for i in range(255)),
+                      entry("t", "r", "agentMessage", text="needle")], string_only=True)
+    matches = [ThreadSearchOccurrence("t", i, "needle", (0, 6), "0") for i in ("r", "q")]
+    cursor = None
+    found = []
+    for _ in range(3):
+        data = query(reader, SearchFilters("all"), "needle", cursor, matches)
+        found.extend(hit["item_id"] for hit in data["occurrences"])
+        cursor = data["next_cursor"]
+        if not cursor:
+            break
+    assert found == ["r", "q"] and cursor is None
+
+
 def test_keyword_candidate_must_match_role_and_confirmed_final():
     prompt = entry("t", "q", content=[{"type": "text", "text": "test"}])
     answer = entry("t", "r", "agentMessage", text="test", phase="final_answer")

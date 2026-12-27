@@ -4,6 +4,11 @@ Document role: synchronized English peer. Canonical Chinese: `docs/contracts/foc
 
 ## Time sources and boundaries
 
+History and search apply the same submission association. Use native item recording time when no
+reliable association exists. If both are missing, time is unknown. Filtering uses each message's own
+time without inferring it from a turn timestamp or similar text. Search reads existing evidence
+without updating submission status or recording new links.
+
 Before the first HTTP yield, the ordinary prompt browser entry records `Date.now()`: the original browser's submission
 initiation time, not proof of delivery. This covers existing-thread input and the first prompt of a new thread.
 The main view shows only the time; expanding it reveals the source labels, full local date and milliseconds. The source clock belongs to the original device;

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from bot.adapters.base import ThreadItemEntry, ThreadSearchOccurrencesPage
+from bot.web_runtime.projection import project_user_prompt_text
 from bot.web_runtime.message_navigation import (
     MessageReader, confirmed_answer, invalid_cursor, prompt_row, protocol_error,
 )
@@ -34,6 +35,33 @@ def _utf16(text: str) -> int:
 def _snippet(text: str, start: int, end: int) -> tuple[str, int, int]:
     prefix = text[max(0, start - 65):start]
     return prefix + text[start:end + 90], _utf16(prefix), _utf16(prefix) + _utf16(text[start:end])
+
+
+def _prompt_excerpt(entry: ThreadItemEntry, text: str, snippet: str,
+                    start: int, end: int) -> tuple[str, int, int] | None:
+    """A native hit may be in, or directly after, a hidden attachment manifest."""
+    parts = [part["text"] for part in entry.item.get("content", [])
+             if part.get("type") == "text" and isinstance(part.get("text"), str)]
+    encoded = snippet.encode("utf-16-le")
+    needle = encoded[start * 2:end * 2].decode("utf-16-le")
+    if not needle or needle not in text:
+        return None
+    if all(project_user_prompt_text(part) == part for part in parts):
+        return snippet, start, end
+
+    # Only use the upstream excerpt to identify the range. Rebuild the entire
+    # visible excerpt from the projected part, even for an adjacent hit.
+    before = encoded[:start * 2].decode("utf-16-le").removeprefix("... ")
+    after = encoded[end * 2:].decode("utf-16-le").removesuffix(" ...")
+    for part in parts:
+        pos = part.find(before + needle + after)
+        if pos < 0:
+            continue
+        visible = project_user_prompt_text(part)
+        at = pos + len(before) - (len(part) - len(visible))
+        if at >= 0:
+            return _snippet(visible, at, at + len(needle))
+    return None
 
 
 def _kind(entry: ThreadItemEntry, filters: SearchFilters) -> str | None:
@@ -203,10 +231,12 @@ def search_messages(
             start, end = match.snippet_match_range
             if start == end or not match.turn_cursor or len(match.turn_cursor) > 4096:
                 raise protocol_error()
-            # Focus attachment envelopes are not part of the visible prompt.
-            if kind == "prompt" and query.casefold() not in text.casefold():
-                continue
-            occurrences.append(_occurrence(entry, kind, at, match.snippet, start, end, match.turn_cursor))
+            excerpt = (match.snippet, start, end)
+            if kind == "prompt":
+                excerpt = _prompt_excerpt(entry, text, *excerpt)
+                if not excerpt:
+                    continue
+            occurrences.append(_occurrence(entry, kind, at, *excerpt, match.turn_cursor))
         else:
             occurrences.append(_occurrence(entry, kind, at, text[:180], 0, 0))
     reader.remaining()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from aiohttp import web
@@ -129,7 +130,7 @@ class WebGatewayThreadInspectionMixin:
         options = {}
         if "scope" in request.query:
             query, cursor, filters = request_decoder.decode_filtered_search(request.query)
-            options = {"filters": filters, "enrich": self._prompt_timings.enrich}
+            options = {"filters": filters, "enrich": partial(self._prompt_timings.enrich, record_link=False)}
         else:
             query, cursor = request_decoder.decode_conversation_search_query(request.query)
         return _inspection_json_response(

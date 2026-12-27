@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from bot.adapters.base import ThreadItemEntry, ThreadItemsPage, ThreadTurnsPage
+from bot.codex_protocol.client import CodexRpcError
 from bot.web_runtime.contract import WebRuntimeError
 from bot.web_runtime.message_navigation import MessageReader, NavigationRequest, confirmed_answer, read_message_navigation
 
@@ -13,8 +14,10 @@ def entry(turn, identity, kind="userMessage", **fields):
     return ThreadItemEntry(turn, {"type": kind, "id": identity, **fields})
 
 
-def history(entries, summaries=()):
+def history(entries, summaries=(), *, string_only=False):
     def items(thread, *, cursor=None, turn_id=None, anchor_item_id=None, sort_direction, limit, **kwargs):
+        if string_only and anchor_item_id:
+            raise CodexRpcError("thread/items/list", {"code": -32600, "message": "expected a string"})
         rows = [e for e in entries if not turn_id or e.turn_id == turn_id]
         if sort_direction == "desc":
             rows.reverse()
@@ -60,6 +63,20 @@ def test_cross_window_and_steers():
     assert resolve("previous_prompt", "a", "p") == []
     with pytest.raises(WebRuntimeError):
         resolve("next_prompt", "a", "h")
+
+
+def test_string_only_source_partway_through_a_scoped_page_can_cross_turns():
+    reader = history([entry("a", "p"), entry("b", "q"),
+                      *(entry("b", str(i), "commandExecution") for i in range(255))], string_only=True)
+    request = NavigationRequest("previous_prompt", "b", "q")
+    cursor = None
+    for _ in range(2):
+        result = read_message_navigation(reader, request, cursor)
+        cursor = result["next_cursor"]
+        assert cursor and not result["turns"]
+    result = read_message_navigation(reader, request, cursor)
+    assert result["turns"][0]["itemId"] == "p"
+    assert result["next_cursor"] is None
 
 
 def test_only_last_confirmed_answer_across_3000_turns():

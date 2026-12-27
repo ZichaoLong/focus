@@ -13,6 +13,7 @@ from bot.adapters.base import (
     ThreadSearchOccurrencesPage,
     ThreadSnapshot,
     ThreadSummary,
+    ThreadTurnsPage,
 )
 from bot.codex_protocol.client import (
     CodexRpcError,
@@ -20,6 +21,7 @@ from bot.codex_protocol.client import (
     CodexRpcProtocolError,
 )
 from bot.web_runtime.contract import WebRuntimeError
+from bot.web_runtime.conversation_search import SearchFilters
 from bot.stores.web_writer_profile_store import WebWriterProfileStore
 from bot.web_runtime.direct_thread_target_coordinator import (
     WebDirectThreadTargetCoordinator,
@@ -144,6 +146,7 @@ class WebThreadInspectionServiceTests(unittest.TestCase):
                 ]
             )
         )
+        self.list_turns = Mock(return_value=ThreadTurnsPage())
         self.search = Mock(return_value=ThreadSearchOccurrencesPage())
         self.coordinates = Mock(
             return_value={"runtime_epoch": "epoch-1", "revision": 7}
@@ -178,6 +181,7 @@ class WebThreadInspectionServiceTests(unittest.TestCase):
                 live_transcript_item=self.read_model.live_transcript_item,
                 read_thread=self.read_thread,
                 list_thread_items=self.list_items,
+                list_thread_turns=self.list_turns,
                 search_thread_occurrences=self.search,
                 coordinates=self.coordinates,
                 capture_observation=self.read_model.capture_observation,
@@ -199,6 +203,32 @@ class WebThreadInspectionServiceTests(unittest.TestCase):
             return service.execute_inspection(prepared)
         finally:
             self.in_runtime_context = True
+
+    def test_selected_document_final_navigation_and_time_search_share_exact_item(self):
+        question = ThreadItemEntry("turn-1", {"id": "q", "type": "userMessage"})
+        answer = ThreadItemEntry("turn-1", {"id": "a", "type": "agentMessage", "text": "body",
+                                         "phase": "final_answer"}, completed_at_ms=99)
+        self.list_turns.return_value = ThreadTurnsPage([{
+            "id": "turn-1", "status": "completed", "items": [question.item, answer.item],
+        }])
+        self.list_items.side_effect = [
+            ThreadItemsPage(), ThreadItemsPage([question]), ThreadItemsPage([question]), ThreadItemsPage([answer]),
+        ]
+        nav = self.service.prepare_message_navigation(
+            "tab-1", "thread-1", turn_id="turn-1", item_id="q", action="final_answer",
+        )
+        result = self.service.settle_inspection(nav, self._execute(self.service, nav))
+        self.assertEqual(result["turns"][0]["id"], "turn-1:item:a:0")
+        search = self.service.prepare_conversation_search(
+            "tab-1", "thread-1", query="", filters=SearchFilters("final", 99, 100), enrich=Mock(),
+        )
+        result = self.service.settle_inspection(search, self._execute(self.service, search))
+        self.assertEqual(result["occurrences"][0]["item_id"], "a")
+        self.assertEqual(result["occurrences"][0]["time_ms"], 99)
+        self.assertEqual(self.settled_generations, [17, 17])
+        for call in self.list_turns.call_args_list + self.list_items.call_args_list:
+            self.assertEqual(call.kwargs["expected_connection_generation"], 17)
+        self.search.assert_not_called()
 
     def _read_tool_detail(
         self,
@@ -886,6 +916,7 @@ class WebThreadInspectionServiceTests(unittest.TestCase):
                 live_transcript_item=self.read_model.live_transcript_item,
                 read_thread=self.read_thread,
                 list_thread_items=self.list_items,
+                list_thread_turns=self.list_turns,
                 search_thread_occurrences=self.search,
                 coordinates=self.coordinates,
                 capture_observation=self.read_model.capture_observation,
