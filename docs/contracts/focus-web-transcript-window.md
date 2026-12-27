@@ -211,6 +211,8 @@ automatic selection by available pane width and can stay expanded as compact ico
 Revert and edit keeps its separate label and confirmation. Near this position starts with the current
 prompt and up to ten on each side, pages both ways and evicts at the other end beyond 200. It is separate
 from recent prompts and preferred in historical views. Show known submission or recorded times.
+If the default nearby view has no usable anchor or fails to load, show recent prompts. A manual
+switch to the nearby directory supports retry.
 Jumps reuse loaded rows or replace the same transcript window and retain one return anchor. Gestures,
 new jumps and identity changes supersede old requests. Long prompts and long replies without headings
 share the floating start/end control. Cross-message lookups require reliable online paginated records.

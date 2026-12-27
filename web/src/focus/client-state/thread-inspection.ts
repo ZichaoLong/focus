@@ -1,9 +1,10 @@
 import { computed, ref, watch, type Ref } from 'vue';
+import type { SearchForm } from '../conversationSearch';
 import type { FocusWebApiPort } from '../api';
 import type { FocusThreadInspectionUnavailableReason } from '../threadInspectionTypes';
 import { FocusApiError, isStaleWebReadError } from '../types';
 import type {
-  FocusConversationSearchOccurrence,
+  FocusConversationSearchOccurrence, SearchFilters,
   FocusThreadConversationSearchPage,
   FocusThreadSnapshot,
   FocusThreadToolDetailPayload,
@@ -32,6 +33,8 @@ export interface ThreadInspectionOptions {
 }
 
 export interface ConversationSearchInput {
+  filters?: SearchFilters;
+  form?: SearchForm;
   query: string;
   cursor?: string | null;
 }
@@ -66,7 +69,13 @@ export function createThreadInspection(options: ThreadInspectionOptions) {
   const toolDetailScanStatus = ref<'idle' | 'loading' | 'scanning' | 'not_found' | 'found' | 'cancelled' | 'error'>('idle');
   const toolDetailScannedItems = ref(0);
   const searchPage = ref<FocusThreadConversationSearchPage | null>(null);
+  const searchInput = ref<ConversationSearchInput>();
+  const searchScanned = ref(0);
+  const searchHistory = ref<(string | null)[]>([]);
+  const searchPaused = ref(false);
   const searchLoading = ref(false);
+  let continuation: string | null = null;
+  let previousPending = false;
   const searchError = ref(false);
   const toolRequestUnavailableReason = ref<FocusThreadInspectionUnavailableReason | null>(null);
   const searchRequestUnavailableReason = ref<FocusThreadInspectionUnavailableReason | null>(null);
@@ -160,7 +169,21 @@ export function createThreadInspection(options: ThreadInspectionOptions) {
     options.cancelTurnCursorTarget();
   }
 
+  function pauseSearch(): void {
+    if (!searchLoading.value) return;
+    searchGeneration += 1;
+    searchController?.abort();
+    searchController = null;
+    searchLoading.value = false;
+    searchPaused.value = true;
+  }
+
   function clearSearch(): void {
+    searchInput.value = undefined;
+    searchHistory.value = [];
+    searchScanned.value = 0;
+    searchPaused.value = false;
+    continuation = null;
     searchGeneration += 1;
     searchController?.abort();
     searchController = null;
@@ -248,44 +271,66 @@ export function createThreadInspection(options: ThreadInspectionOptions) {
     }
   }
 
-  async function searchConversation(input: ConversationSearchInput): Promise<boolean> {
+  async function searchConversation(input: ConversationSearchInput,
+    mode: 'new' | 'previous' | 'next' | 'resume' = 'new'): Promise<boolean> {
     const identity = activeIdentity();
     const query = input.query.trim();
-    if (
-      !identity
-      || !historySearchAvailable.value
-      || !query
-      || Array.from(query).length > 256
-    ) return false;
-    searchGeneration += 1;
-    const generation = searchGeneration;
+    const { filters } = input;
+    if (!identity || !historySearchAvailable.value || Array.from(query).length > 256
+      || (!query && filters?.after_ms === undefined && filters?.before_ms === undefined)) return false;
+    const generation = ++searchGeneration;
     searchController?.abort();
     const controller = new AbortController();
     searchController = controller;
     cancelSearchNavigation();
-    searchPage.value = null;
+    const prior = searchPage.value;
+    if (mode === 'new') {
+      searchInput.value = { ...input, query };
+      searchPage.value = null;
+      searchHistory.value = [];
+      searchScanned.value = 0;
+    }
+    searchPaused.value = false;
     searchLoading.value = true;
     searchError.value = false;
+    if (mode !== 'resume') previousPending = mode === 'previous';
+    continuation = input.cursor ?? null;
+    const seen = new Set<string>();
     try {
-      const page = await options.api.searchConversation(
-        identity.threadId,
-        query,
-        input.cursor ?? null,
-        controller.signal,
-      );
-      if (
-        generation !== searchGeneration
-        || controller.signal.aborted
-        || !identityIsCurrent(identity)
-        || page.thread_id !== identity.threadId
-        || page.runtime_epoch !== identity.runtimeEpoch
-      ) return false;
-      searchPage.value = page;
-      searchRequestUnavailableReason.value = null;
-      return true;
+      for (let reads = 0; reads < 8; reads++) {
+        const read = () => options.api.searchConversation(
+          identity.threadId, query, continuation, controller.signal, ...(filters ? [filters] : []),
+        );
+        const page = await read().catch(error => {
+          if (!filters || !isStaleWebReadError(error, 'stale_thread_read') || controller.signal.aborted
+            || generation !== searchGeneration || !identityIsCurrent(identity)) throw error;
+          return read();
+        });
+        if (generation !== searchGeneration || controller.signal.aborted || !identityIsCurrent(identity)
+          || page.thread_id !== identity.threadId || page.runtime_epoch !== identity.runtimeEpoch) return false;
+        searchScanned.value += page.scanned ?? page.occurrences.length;
+        if (page.next_cursor && (seen.has(page.next_cursor) || page.next_cursor === continuation)) {
+          throw new Error('Search cursor did not advance.');
+        }
+        if (page.occurrences.length || !page.next_cursor || !filters || reads === 7) {
+          if (previousPending) searchHistory.value.pop();
+          else if (mode !== 'new' && prior?.occurrences.length) {
+            searchHistory.value = [...searchHistory.value, prior.cursor].slice(-200);
+          }
+          searchPage.value = page;
+          searchRequestUnavailableReason.value = null;
+          return true;
+        }
+        seen.add(page.next_cursor);
+        continuation = page.next_cursor;
+      }
+      return false;
     } catch (error) {
       if (generation === searchGeneration && !abortError(error)) {
-        if (isStaleWebReadError(error)) return false;
+        if (isStaleWebReadError(error)) {
+          if (filters && error.code === 'stale_thread_read') searchError.value = true;
+          return false;
+        }
         searchRequestUnavailableReason.value = requestUnavailableReason(error);
         searchError.value = true;
         options.reportError(error);
@@ -297,6 +342,15 @@ export function createThreadInspection(options: ThreadInspectionOptions) {
         searchLoading.value = false;
       }
     }
+  }
+
+  async function changeSearchPage(direction: 'previous' | 'next' | 'resume') {
+    const input = searchInput.value;
+    if (!input || searchLoading.value) return false;
+    const cursor = direction === 'resume' ? continuation
+      : direction === 'previous' ? searchHistory.value.at(-1) : searchPage.value?.next_cursor;
+    if (cursor === undefined || (direction === 'next' && !cursor)) return false;
+    return searchConversation({ ...input, cursor }, direction);
   }
 
   async function resolveSearchOccurrence(
@@ -372,7 +426,7 @@ export function createThreadInspection(options: ThreadInspectionOptions) {
     toolDetailError,
     toolDetailScanStatus,
     toolDetailScannedItems,
-    searchPage,
+    searchPage, searchInput, searchScanned, searchPaused, searchHistory, changeSearchPage, pauseSearch, cancelSearchNavigation,
     searchLoading,
     searchError,
     toolDetailAvailable,

@@ -27,6 +27,13 @@ consume it when the selected conversation becomes eligible for reading mode.
   reading mode.
 - The user may exit during loading; arriving content must not re-enter the mode.
 
+Search uses the client's calendar. The last 7 and 30 days include today. A custom end includes the
+whole day or the specified minute. Either endpoint alone is valid. Paging retains the original bounds.
+Opening a hit retains one page, filters, selection and the original reading position. The temporary bar
+moves between matches, returns to results or the original position, and exits. Unambiguous text reuses
+the existing chunk and node landing and gets a CSS Highlight where supported. Ambiguous or transformed
+text falls back to the exact message with its excerpt. Bookmarks never contain search terms, hits or highlights.
+
 Thread bookmarks store mode, verifiable message and chunk identifiers, an optional body node index, and the corresponding offsets. Each thread switch confirms the target with the server. The first paginated body read uses the exact saved item, or requests the live tail when following. An authoritative missing item clears the bookmark and reads the tail. A network failure keeps the bookmark. Legacy threads locate a source row within the returned content. Corrupt or unavailable presentation storage permits a normal conversation load. Closing the browser tab, deleting the app entry, or clearing the corresponding site data ends that storage lifetime.
 
 Long replies restore in stages. Bring the message and chunk placeholders into view, then correct

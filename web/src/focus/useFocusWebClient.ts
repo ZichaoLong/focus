@@ -182,6 +182,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     if (ready && confirmed) checkpointThread(thread);
   });
   const runtimeNotices = createRuntimeNoticeOwner(activeThreadId);
+  const historyGeneration = ref(0);
   projection = createFocusProjectionSync({
     api,
     archivedBatchWillRefresh: (threadId, operation) => {
@@ -197,6 +198,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       if (!hasMobileFeature('conversation-windows')) records?.live();
       promptHistory?.handleDelta(detail); },
     onHistoryInvalidated: () => {
+      historyGeneration.value++;
       transcript?.clearSaved();
       clearHistoryView();
       promptHistory?.reset();
@@ -204,6 +206,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       threadInspection.clearSearch();
     },
     onProjectionReload: () => {
+      historyGeneration.value++;
       if (transcript?.enabled.value) transcript.prepareReload();
       else clearHistoryView();
       promptHistory?.reset();
@@ -535,7 +538,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     const current = snapshot.value;
     return transcript.enabled.value && !transcript.showingSaved.value && !navigation.isDisposed
       && !authRequired.value && !documentReloadRequired.value && current?.thread.id === thread
-      ? { thread, epoch: current.runtime_epoch } : null;
+      ? { thread, epoch: current.runtime_epoch, generation: historyGeneration.value } : null;
   };
   const messageIdentity = computed(() => JSON.stringify(messageScope()));
   const messageAccess = computed(() => {
@@ -1339,6 +1342,13 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     toolDetailAvailable: threadInspection.toolDetailAvailable,
     toolDetailUnavailableReason: threadInspection.toolDetailUnavailableReason,
     conversationSearchPage: threadInspection.searchPage,
+    conversationSearchInput: threadInspection.searchInput,
+    searchScanned: threadInspection.searchScanned,
+    searchPaused: threadInspection.searchPaused,
+    searchHistory: threadInspection.searchHistory,
+    changeSearchPage: threadInspection.changeSearchPage,
+    pauseSearch: threadInspection.pauseSearch,
+    cancelSearchNavigation: threadInspection.cancelSearchNavigation,
     conversationSearchLoading: threadInspection.searchLoading,
     conversationSearchError: threadInspection.searchError,
     conversationSearchAvailable: threadInspection.historySearchAvailable,

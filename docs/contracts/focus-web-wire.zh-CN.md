@@ -618,6 +618,8 @@ subscriber 和 runtime-holder 证据安全清理。它不 stop、archive、delet
   复制 cache，也不因多个 page width 或历史读取而累积。
 - tool detail 与 conversation-search page 同样是 request-local、browser-ephemeral presentation。浏览器同时
   只保留一个 tool detail 与一页最多 20 条的搜索结果；另一 detail、新查询或翻页替换当前内容而不是追加。
+  查看搜索命中时保留搜索状态，显式退出、切换会话或访问身份失效时清空。前后翻页只保留一页结果和
+  至多 200 个回退游标。每次至多自动跳过 8 批空结果，可以暂停并从已确认的游标继续。
   main timeline 和 `preview` 的 tool output/diff 继续只挂载 25 行 head + 25 行 tail。显式 `full` source 默认用一个
   scrollable、selectable 的完整 source-text view 呈现；仅 FileChange 可由用户切换为基于同一已准入
   `changes[].kind` 与 `changes[].diff` 的完整 diff presentation。该切换不发起新请求、不另存一份 source/cache，且两种

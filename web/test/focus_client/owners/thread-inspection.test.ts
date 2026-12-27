@@ -154,7 +154,7 @@ function searchPage(
       snippet_match_range: { start: 7, end: 7 + query.length },
       turn_cursor: 'opaque cursor',
     }],
-    next_cursor: 'next cursor',
+    next_cursor: cursor ? null : 'next cursor',
   };
 }
 
@@ -719,4 +719,56 @@ describe('thread inspection browser owner', () => {
     expect(h.readToolDetail).toHaveBeenCalledTimes(1);
     expect(h.searchConversation).toHaveBeenCalledTimes(1);
   });
+});
+
+it('retries a superseded filtered read once and signals another thread change', async () => {
+  const h = harness();
+  const stale = new FocusApiError('superseded', { status: 409, code: 'stale_thread_read' });
+  h.searchConversation.mockRejectedValueOnce(stale);
+  const input = { query: 'q', filters: { scope: 'all' as const } };
+  expect(await h.owner.searchConversation(input)).toBe(true);
+  expect(h.searchConversation).toHaveBeenCalledTimes(2);
+  h.searchConversation.mockRejectedValue(stale);
+  expect(await h.owner.searchConversation(input)).toBe(false);
+  expect(h.searchConversation).toHaveBeenCalledTimes(4);
+  expect(h.owner.searchError.value).toBe(true);
+  expect(h.reportError).not.toHaveBeenCalled();
+});
+
+it('continues empty filtered batches, goes back by cursor and discards filter state on clear', async () => {
+  const h = harness();
+  const filters = { scope: 'prompts' as const, after_ms: 10 };
+  h.searchConversation.mockImplementation(async (_thread, term, cursor) => ({
+    ...searchPage(term, cursor), scanned: 100,
+    occurrences: cursor === null ? [] : searchPage(term).occurrences,
+    next_cursor: cursor === null ? 'more' : cursor === 'more' ? 'again' : null,
+  }));
+  expect(await h.owner.searchConversation({ query: '', filters })).toBe(true);
+  expect(h.owner.searchPage.value?.cursor).toBe('more');
+  expect(h.owner.searchScanned.value).toBe(200);
+  expect(await h.owner.changeSearchPage('next')).toBe(true);
+  expect(h.owner.searchPage.value?.cursor).toBe('again');
+  expect(await h.owner.changeSearchPage('previous')).toBe(true);
+  expect(h.owner.searchPage.value?.cursor).toBe('more');
+  expect(h.searchConversation.mock.calls.every(call => call[4]?.after_ms === 10)).toBe(true);
+  h.owner.clearSearch();
+  expect(h.owner.searchInput.value).toBeUndefined();
+  expect(h.owner.searchHistory.value).toEqual([]);
+});
+
+it('pauses an empty-batch scan and resumes at its last acknowledged cursor', async () => {
+  const h = harness();
+  const late = deferred<FocusThreadConversationSearchPage>();
+  h.searchConversation.mockResolvedValueOnce({ ...searchPage('q'), scanned: 100, occurrences: [] })
+    .mockReturnValueOnce(late.promise);
+  const old = h.owner.searchConversation({ query: 'q', filters: { scope: 'all' } });
+  await vi.waitFor(() => expect(h.searchConversation).toHaveBeenCalledTimes(2));
+  h.owner.pauseSearch();
+  expect(h.searchConversation.mock.calls[1]?.[3]?.aborted).toBe(true);
+  expect(h.owner.searchPaused.value).toBe(true);
+  expect(await h.owner.changeSearchPage('resume')).toBe(true);
+  expect(h.searchConversation.mock.calls[2]?.[2]).toBe('next cursor');
+  late.resolve(searchPage('stale'));
+  expect(await old).toBe(false);
+  expect(h.owner.searchPage.value?.query).toBe('q');
 });

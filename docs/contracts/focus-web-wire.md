@@ -942,7 +942,11 @@ decode only.
 - Tool detail and a conversation-search page are likewise request-local,
   browser-ephemeral presentation. The browser retains at most one tool detail
   and one page of at most 20 search results. Another detail, a new query, or a
-  next page replaces instead of appending. Main-timeline and `preview` tool
+  next page replaces the current content.
+  Opening a hit retains the search until explicit exit or loss of thread or access identity. Paging
+  keeps one result page and up to 200 prior cursors. Read at most eight empty batches automatically.
+  Readers can pause and continue from the last acknowledged cursor.
+  Main-timeline and `preview` tool
   output/diff still mount only a 25-line head and 25-line tail. An explicit
   `full` source defaults to one scrollable, selectable complete source-text
   view. FileChange alone lets the user switch to a complete diff presentation

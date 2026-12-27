@@ -1,38 +1,20 @@
-<script lang="ts">
-import type { FocusConversationSearchOccurrence } from './types';
-
-export interface ConversationSearchSnippetParts {
-  before: string;
-  match: string;
-  after: string;
-}
-
-/** Slice an admitted upstream UTF-16 range without reparsing or HTML injection. */
-export function splitConversationSearchSnippet(
-  occurrence: FocusConversationSearchOccurrence,
-): ConversationSearchSnippetParts {
-  const { snippet, snippet_match_range: range } = occurrence;
-  return {
-    before: snippet.slice(0, range.start),
-    match: snippet.slice(range.start, range.end),
-    after: snippet.slice(range.end),
-  };
-}
-</script>
-
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, onMounted } from 'vue';
+import type { ConversationSearchInput } from './client-state/thread-inspection';
+import { periods, splitConversationSearchSnippet, searchFilters, emptySearchForm, type SearchView } from './conversationSearch';
+import Select from '../components/ui/Select.vue';
 import { useI18n } from 'vue-i18n';
 import Button from '../components/ui/Button.vue';
 import Input from '../components/ui/Input.vue';
 import PanelHeader from '../components/ui/PanelHeader.vue';
 import type {
-  FocusThreadConversationSearchPage,
+  FocusConversationSearchOccurrence, FocusThreadConversationSearchPage,
   FocusThreadInspectionUnavailableReason,
 } from './types';
 
 const props = defineProps<{
   unavailableReason: FocusThreadInspectionUnavailableReason | null;
+  view?: SearchView;
   loading: boolean;
   error: boolean;
   page: FocusThreadConversationSearchPage | null;
@@ -40,13 +22,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  search: [query: string];
-  next: [];
+  search: [input: ConversationSearchInput];
+  move: [direction: 'previous' | 'next' | 'resume'];
+  pause: [];
   select: [occurrence: FocusConversationSearchOccurrence];
 }>();
 
-const { t } = useI18n();
-const query = ref('');
+const { t, locale } = useI18n();
+const form = ref({ ...(props.view?.form ?? emptySearchForm()) });
+const filters = computed(() => searchFilters(form.value));
+const list = ref<HTMLElement>();
+onMounted(() => list.value?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }));
 const available = computed(() => props.unavailableReason === null);
 const unavailableMessageKey = computed(() => {
   const reason = props.unavailableReason;
@@ -62,7 +48,7 @@ const unavailableMessageKey = computed(() => {
   };
   return keys[reason];
 });
-const normalizedQuery = computed(() => query.value.trim());
+const normalizedQuery = computed(() => form.value.query.trim());
 const queryLength = computed(() => Array.from(normalizedQuery.value).length);
 const queryInvalid = computed(() => queryLength.value > 256);
 const results = computed(() => (
@@ -80,12 +66,13 @@ const results = computed(() => (
 const canSubmit = computed(() => (
   available.value
   && !props.loading
-  && queryLength.value > 0
+  && !!filters.value && (queryLength.value > 0 || form.value.period !== 'any')
   && !queryInvalid.value
 ));
 
 function submit(): void {
-  if (canSubmit.value) emit('search', normalizedQuery.value);
+  const current = searchFilters(form.value);
+  if (canSubmit.value && current) emit('search', { query: normalizedQuery.value, filters: current, form: { ...form.value } });
 }
 </script>
 
@@ -98,15 +85,37 @@ function submit(): void {
     />
     <form class="conversation-search-form" @submit.prevent="submit">
       <Input
-        v-model="query"
+        v-model="form.query"
         :placeholder="t('focus.conversationSearchPlaceholder')"
         :disabled="!available"
         :error="queryInvalid"
         :aria-label="t('focus.conversationSearchTitle')"
       />
-      <Button type="submit" :disabled="!canSubmit" :loading="loading">
-        {{ t('focus.conversationSearchSubmit') }}
-      </Button>
+      <Button v-if="loading" type="button" variant="secondary" @click="emit('pause')">{{ t('focus.searchPause') }}</Button>
+      <Button v-else type="submit" :disabled="!canSubmit">{{ t('focus.conversationSearchSubmit') }}</Button>
+      <div v-if="available" class="filters">
+        <Select v-model="form.scope" size="sm" :aria-label="t('focus.searchScope')">
+          <option v-for="scope in ['all', 'prompts', 'replies', 'final']" :key="scope" :value="scope">
+            {{ t('focus.scope_' + scope) }}
+          </option>
+        </Select>
+        <Select v-model="form.period" size="sm" :aria-label="t('focus.searchPeriod')">
+          <option v-for="period in periods" :key="period" :value="period">{{ t('focus.period_' + period) }}</option>
+        </Select>
+        <template v-if="form.period === 'custom'">
+          <label v-for="side in (['start', 'end'] as const)" :key="side" class="date-row">
+            {{ t('focus.search_' + side) }}
+            <input v-model="form[side]" type="date" :aria-label="t('focus.search_' + side)" />
+            <input v-model="form[side === 'start' ? 'from' : 'to']" type="time" :aria-label="t('focus.time_' + side)" />
+          </label>
+        </template>
+        <label v-if="form.scope === 'all' || form.scope === 'replies'" class="filter-toggle">
+          <input type="checkbox" v-model="form.process" /> {{ t('focus.searchProcess') }}
+        </label>
+        <label v-if="form.period !== 'any'" class="filter-toggle">
+          <input type="checkbox" v-model="form.unknown" /> {{ t('focus.searchUnknown') }}
+        </label>
+      </div>
     </form>
     <p class="conversation-search-scope">
       {{ t('focus.conversationSearchScope') }}
@@ -117,36 +126,44 @@ function submit(): void {
     <p v-else-if="queryInvalid" class="conversation-search-error" role="alert">
       {{ t('focus.conversationSearchQueryTooLong') }}
     </p>
+    <p v-else-if="!filters" class="conversation-search-error" role="alert">{{ t('focus.searchInvalidDate') }}</p>
     <p v-else-if="error" class="conversation-search-error" role="alert">
       {{ t('focus.conversationSearchFailed') }}
     </p>
 
-    <div class="conversation-search-results" :aria-busy="loading">
+    <p v-if="view && (loading || view.paused || view.scanned)" class="conversation-search-state" role="status">
+      {{ t(view.paused ? 'focus.searchPaused' : 'focus.searchProgress', { count: view.scanned }) }}
+    </p>
+    <div ref="list" class="conversation-search-results" :aria-busy="loading">
       <button
-        v-for="result in results"
+        v-for="(result, i) in results"
+        :disabled="loading"
+        :aria-current="view?.selected === i ? 'location' : undefined"
         :key="result.key"
         type="button"
         class="conversation-search-result"
         @click="emit('select', result.occurrence)"
       >
-        <span>{{ result.parts.before }}</span><mark>{{ result.parts.match }}</mark><span>{{ result.parts.after }}</span>
+        <small v-if="result.occurrence.kind">
+          {{ t('focus.kind_' + result.occurrence.kind) }} · {{ result.occurrence.time_ms == null
+            ? t('focus.timeUnknown') : new Date(result.occurrence.time_ms).toLocaleString(locale) }}
+        </small>
+        <span v-if="!result.occurrence.snippet">{{ t('conversation.attachmentPrompt') }}</span>
+        <span>{{ result.parts.before }}</span><mark v-if="result.parts.match">{{ result.parts.match }}</mark><span>{{ result.parts.after }}</span>
       </button>
       <p
-        v-if="page && page.occurrences.length === 0 && !loading"
+        v-if="page && page.occurrences.length === 0 && !loading && !view?.paused"
         class="conversation-search-state"
       >
-        {{ t('focus.conversationSearchEmpty') }}
+        {{ t(page.next_cursor ? 'focus.searchMore' : view?.previous ? 'focus.searchEnd' : 'focus.conversationSearchEmpty') }}
       </p>
     </div>
 
-    <div v-if="page?.next_cursor" class="conversation-search-footer">
-      <Button
-        variant="secondary"
-        size="sm"
-        :loading="loading"
-        @click="emit('next')"
-      >
-        {{ t('focus.conversationSearchNext') }}
+    <div v-if="!loading && (page?.next_cursor || view?.previous || view?.paused)" class="conversation-search-footer">
+      <Button v-if="view?.previous" size="sm" variant="ghost" @click="emit('move', 'previous')">{{ t('focus.searchPreviousPage') }}</Button>
+      <Button v-if="view?.paused" variant="secondary" size="sm" @click="emit('move', 'resume')">{{ t('focus.searchContinue') }}</Button>
+      <Button v-else-if="page?.next_cursor" variant="secondary" size="sm" @click="emit('move', 'next')">
+        {{ t(page.occurrences.length ? 'focus.conversationSearchNext' : 'focus.searchContinue') }}
       </Button>
     </div>
   </div>
@@ -155,6 +172,7 @@ function submit(): void {
 <style scoped>
 .conversation-search-panel {
   height: 100%;
+  overflow: auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -178,7 +196,7 @@ function submit(): void {
 .conversation-search-error { color: var(--color-danger); }
 .conversation-search-results {
   flex: 1;
-  min-height: 0;
+  min-height: 110px;
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -186,6 +204,7 @@ function submit(): void {
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
 .conversation-search-result {
+  flex: none;
   width: 100%;
   padding: var(--space-3);
   border: 1px solid var(--color-line);
@@ -214,7 +233,15 @@ function submit(): void {
   padding: var(--space-2) var(--space-3) var(--space-3);
   border-top: 1px solid var(--color-line);
 }
-@media (max-width: 640px) {
-  .conversation-search-form { grid-template-columns: 1fr; }
-}
+.filters { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: var(--space-2); font-size: var(--text-sm); }
+.filters select { min-width: 0; width: 100%; }
+.date-row, .filter-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-1); }
+.date-row { flex-wrap: wrap; }
+.date-row input { flex: 1; min-width: 0; padding: 4px; background: var(--panel); color: inherit;
+  font: inherit; border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.date-row input[type=date] { flex-grow: 2; }
+.conversation-search-result small { display: block; color: var(--color-text-muted); margin-bottom: var(--space-1); }
+.conversation-search-result[aria-current] { border-color: var(--color-accent); }
+.conversation-search-footer { gap: var(--space-2); flex-wrap: wrap; }
 </style>

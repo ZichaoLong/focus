@@ -379,7 +379,7 @@ const headings = computed(() => {
 });
 if (navigation) watch([mdRef, () => props.replyId, headings], ([root, id, entries], _, cleanup) => {
   if (root && id && !props.streaming) cleanup(navigation.register(id, root,
-    entries.length >= MIN_OUTLINE_HEADINGS ? entries : []));
+    entries.length >= MIN_OUTLINE_HEADINGS ? entries : [], progressiveChunks.value));
 }, { flush: 'post' });
 
 // Copy state for local diff blocks (keyed by segment index).

@@ -1,5 +1,5 @@
 import { onBeforeUnmount, provide, shallowReactive, shallowRef, watch, type InjectionKey, type Ref } from 'vue';
-import type { ReplyHeading } from '../../lib/markdownChunks';
+import type { MarkdownChunk, ReplyHeading } from '../../lib/markdownChunks';
 import { firstReplyNode } from './transcriptScrollAnchor';
 
 export interface OutlineEntry extends ReplyHeading {
@@ -24,6 +24,7 @@ interface Reply {
   id: string;
   root: HTMLElement;
   headings: ReplyHeading[];
+  chunks?: MarkdownChunk[] | null;
 }
 export type ReplyTarget = 'start' | 'end' | number;
 export const replyNavigationKey: InjectionKey<ReturnType<typeof provideReplyNavigation>> = Symbol('replyNavigation');
@@ -95,8 +96,8 @@ export function provideReplyNavigation(
   // flashing a second trigger before the last follow frame reaches the bottom.
   watch(following, atTail => atTail ? hideFloating() : schedule());
 
-  function register(id: string, root: HTMLElement, headings: ReplyHeading[]) {
-    const reply = { id, root, headings };
+  function register(id: string, root: HTMLElement, headings: ReplyHeading[], chunks?: MarkdownChunk[] | null) {
+    const reply = { id, root, headings, chunks };
     replies.set(id, reply);
     schedule();
     return () => {
@@ -126,7 +127,7 @@ export function provideReplyNavigation(
     hideFloating();
     replies.clear();
   });
-  const api = { schedule, register, hasOutline: (id: string) => !!replies.get(id)?.headings.length, floating, inset, dialog, open, go };
+  const api = { schedule, register, chunks: (id: string) => replies.get(id)?.chunks, hasOutline: (id: string) => !!replies.get(id)?.headings.length, floating, inset, dialog, open, go };
   provide(replyNavigationKey, api);
   return api;
 }

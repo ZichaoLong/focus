@@ -58,24 +58,35 @@ function stamp(ms: number) {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   });
 }
-async function loadNearby(side?: 'older' | 'newer') {
+async function loadNearby(side?: 'older' | 'newer', automatic = false) {
   const access = jumps?.access();
   const edge = side === 'older' ? nearby.rows.value[0] : nearby.rows.value.at(-1);
   const origin = side ? edge : jumps?.center();
-  if (!access || !origin) { nearby.error.value = true; return; }
+  if (!access || !origin?.rawTurnId || !origin.itemId) {
+    if (automatic) switchDirectory(false);
+    else nearby.error.value = true;
+    return;
+  }
   await nearby.load(access, origin, side);
   await nextTick();
   if (!compactOpen.value || !local.value) return;
+  if (automatic && nearby.error.value) {
+    switchDirectory(false);
+    return;
+  }
   const target = side ? origin.id : nearby.active.value;
   const item = [...(menu.value?.el?.querySelectorAll<HTMLElement>('[data-prompt]') ?? [])]
     .find(el => el.dataset.prompt === target);
   item?.scrollIntoView({ block: side === 'older' ? 'end' : side === 'newer' ? 'start' : 'center' });
 }
-function switchDirectory(value: boolean) {
+function switchDirectory(value: boolean, automatic = false) {
+  if (selecting.value && local.value) jumps?.cancel();
+  selectionGeneration += 1;
+  selecting.value = null;
   local.value = value;
   nearby.reset();
   emit('visibility', !value);
-  if (value) void loadNearby();
+  if (value) void loadNearby(undefined, automatic);
 }
 watch(() => jumps?.access(), () => { if (compactOpen.value) switchDirectory(false); });
 
@@ -106,8 +117,6 @@ async function selectItem(turnId: string): Promise<void> {
 }
 
 function openSearch(): void {
-  selectionGeneration += 1;
-  selecting.value = null;
   compactOpen.value = false;
   emit('search');
 }
@@ -128,7 +137,7 @@ watch(
       selectionGeneration += 1;
       selecting.value = null;
     }
-    if (isOpen) switchDirectory(!!props.historical && !!jumps?.access());
+    if (isOpen) switchDirectory(!!props.historical && !!jumps?.access(), true);
     else emit('visibility', false);
   },
   { flush: 'sync' },

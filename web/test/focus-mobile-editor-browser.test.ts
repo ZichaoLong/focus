@@ -69,11 +69,18 @@ async function openPage(width = 390, empty = false, markdown = proseTable, earli
     let payload: unknown;
     if (path === '/api/client/register') payload = registration();
     else if (path === '/api/meta') payload = { ...meta, revision, writer_profile: profile,
-      capabilities: { ...meta.capabilities, attachments: true } };
+      capabilities: { ...meta.capabilities, attachments: true, history_search: true } };
     else if (path === '/api/attachments') payload = { file_id: 'file-1', name: 'draft.txt', size: 3, media_type: 'text/plain', url: '' };
     else if (path === '/api/settings/next-turn') payload = { runtime_epoch: 'epoch-1', revision, next_turn_settings: meta.next_turn_settings };
     else if (path === '/api/operator-status') payload = { status: 'ok', observed_at: 1, poll_after_seconds: 60, warnings: [], runtime_loop: {} };
     else if (path === '/api/threads') payload = { runtime_epoch: 'epoch-1', revision, scope: query.get('scope') ?? 'global', archived: false, limit: 100, truncated: false, threads: empty ? [] : [source] };
+    else if (path.endsWith('/message-navigation') && query.get('action') === 'nearby_prompts') {
+      const index = rows.findIndex(row => row.itemId === query.get('item_id'));
+      const window = query.get('direction') === 'asc' ? rows.slice(index + 1) : rows.slice(0, index + 1).reverse();
+      payload = { runtime_epoch: 'epoch-1', revision, thread_id: 'thread-1', action: query.get('action'),
+        turn_id: query.get('turn_id'), item_id: query.get('item_id'), cursor: null, next_cursor: null,
+        scanned: window.length, turns: window.filter(row => row.role === 'user') };
+    }
     else if (path.endsWith('/transcript')) payload = { runtime_epoch: 'epoch-1', revision, thread_id: 'thread-1', turn_id: query.get('turn_id'),
       view: query.get('view') ?? 'transcript', target_pending: false,
       turns: query.get('view') === 'prompts' ? rows.filter(row => row.role === 'user')
@@ -1011,3 +1018,193 @@ it('docks the same editor by available conversation width and remembers the requ
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 60_000);
+
+it('resolves cross-page jumps and returns without changing a draft', async () => {
+  const { page, errors, submitted } = await openPage(390, false, 'The newest answer.');
+  const old = { id: 'old:item:q:0', role: 'user', no: 0, text: 'Far earlier question', rawTurnId: 'old', itemId: 'q' };
+  const last = { id: 'turn-1:item:item-38:0', role: 'user', no: 0, text: 'Inspect the latest table', rawTurnId: 'turn-1', itemId: 'item-38' };
+  const coords = { runtime_epoch: 'epoch-1', revision: 1, thread_id: 'thread-1' };
+  try {
+    await page.route('**/message-navigation?*', route => {
+      const q = new URL(route.request().url()).searchParams;
+      const action = q.get('action');
+      const turns = action === 'nearby_prompts' ? q.get('direction') === 'asc' ? [last] : [old]
+        : action === 'previous_prompt' ? [old] : [last];
+      return route.fulfill({ json: { ...coords, action, turns, scanned: 41, next_cursor: null, cursor: null,
+        turn_id: q.get('turn_id'), item_id: q.get('item_id') } });
+    });
+    await page.route('**/transcript?*', route => new URL(route.request().url()).searchParams.get('turn_id') === 'old'
+      ? route.fulfill({ json: { ...coords, turn_id: 'old', view: 'transcript', target_pending: false,
+        turns: [old], older_cursor: null, newer_cursor: 'newer', full_text: null } }) : route.fallback());
+    await page.locator('textarea:visible').fill('keep this');
+    await page.locator(latestReply).getByRole('button', { name: 'Back to prompt' }).click();
+    await page.locator('[data-turn-id="turn-1:item:item-38:0"]').getByRole('button', { name: 'Previous prompt' }).click();
+    await page.getByText('Far earlier question').waitFor();
+    await page.getByRole('button', { name: 'Prompt history', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Prompt history' });
+    await dialog.locator('[aria-current=location]').waitFor();
+    expect(await dialog.getByRole('button', { name: 'Near this position' }).getAttribute('aria-pressed')).toBe('true');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Return to reading position' }).click();
+    await page.getByText('The newest answer.').waitFor();
+    expect(await page.locator('textarea:visible').inputValue()).toBe('keep this');
+    expect(errors).toEqual([]);
+    expect(submitted).toEqual([]);
+  } finally { await page.close(); }
+}, 40_000);
+
+it('finds a virtualized paragraph and keeps search controls and results while reading', async () => {
+  const markdown = Array.from({ length: 300 }, (_, i) =>
+    'Paragraph ' + i + ' ' + 'extra words '.repeat(15) + (i === 40 ? 'fiveNeedle' : i === 270 ? 'sixNeedle' : '')).join('\n\n');
+  const { page, errors } = await openPage(390, false, markdown);
+  try {
+    const queries: string[] = [];
+    await page.route('**/conversation-search?*', route => {
+      const params = new URL(route.request().url()).searchParams;
+      queries.push(params.get('scope')!);
+      return route.fulfill({ json: { runtime_epoch: 'epoch-1', revision: 1, thread_id: 'thread-1',
+        cursor: null, next_cursor: null, scanned: 2, query: params.get('query'),
+        occurrences: ['fiveNeedle', 'sixNeedle'].map(snippet => ({ turn_id: 'turn-1', item_id: 'item-39',
+          kind: 'reply', time_ms: 1790550000000, turn_cursor: 'turn', snippet,
+          snippet_match_range: { start: snippet.length - 6, end: snippet.length } })) } });
+    });
+    await page.getByRole('button', { name: 'Prompt history', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Search conversation', exact: true }).click();
+    const panel = page.locator('.conversation-search-panel');
+    await panel.getByLabel('Message type').selectOption('replies');
+    await panel.getByRole('textbox').fill('Needle');
+    await panel.getByRole('button', { name: 'Search', exact: true }).click();
+    await panel.locator('.conversation-search-result').first().click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'fiveNeedle'), { timeout: 7000 }).toBe(true);
+    await page.getByRole('button', { name: 'Next match' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'sixNeedle'), { timeout: 7000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => {
+      const selection = CSS.highlights.get('focus-search-hit');
+      return selection && [...selection].map(range => range.toString()).join('');
+    })).toBe('Needle');
+    await page.locator('.search-reading-bar .excerpt').click();
+    expect(await panel.getByRole('textbox').inputValue()).toBe('Needle');
+    expect(await panel.getByLabel('Message type').inputValue()).toBe('replies');
+    expect(await panel.locator('[aria-current=location]').textContent()).toContain('sixNeedle');
+    expect(queries).toEqual(['replies']);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
+it('fits bilingual prompt and reply controls in both reading modes and respects independent preferences', async () => {
+  const { page, errors } = await openPage(390, false, 'A short answer.');
+  try {
+    for (const language of ['zh', 'en']) {
+      await page.evaluate(locale => {
+        localStorage.setItem('kimi-locale', locale);
+        localStorage.setItem('kimi-web.ui-font-size', locale === 'zh' ? '20' : '14');
+        sessionStorage.removeItem('focus-web.thread-reading.v1');
+      }, language);
+      await page.reload();
+      const last = page.locator(latestReply);
+      const prompt = page.locator('[data-turn-id="turn-1:item:item-38:0"]');
+      await last.locator('.message-links').waitFor();
+      for (const reading of [false, true]) {
+        if (reading) await page.locator('[data-reading-mode-toggle]:visible').first().click();
+        for (const width of [320, 360, 375, 390, 430, 768, 1280, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 844 });
+          await expect.poll(() => page.locator('.panes').evaluate(pane => pane.scrollWidth <= pane.clientWidth + 1)).toBe(true);
+          for (const row of [prompt, last]) {
+            const buttons = row.locator('.message-links button:visible');
+            await expect.poll(() => buttons.count()).toBeGreaterThan(0);
+            if (width === 320) expect(await buttons.count()).toBe(1);
+            if (width === 1920) expect(await buttons.count()).toBe(3);
+            expect(await buttons.evaluateAll(items => items.every(button => button.getAttribute('aria-label')
+              && button.getBoundingClientRect().right <= innerWidth))).toBe(true);
+          }
+        }
+      }
+    }
+    await page.evaluate(() => {
+      localStorage.setItem('focus-web.prompt-links', 'menu');
+      localStorage.setItem('focus-web.reply-links', 'compact');
+    });
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.reload();
+    await page.locator(latestReply + ' .message-links.compact').waitFor();
+    expect(await page.locator(latestReply + ' .message-links button:visible').count()).toBe(3);
+    expect(await page.locator('.u-meta .message-links.menu button:visible').count()).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 65_000);
+
+it('reaches either end of a long reply without headings and jumps between that reply and its prompt', async () => {
+  const { page, errors } = await openPage(320, false, Array.from({ length: 90 }, (_, i) => 'Plain line ' + i + '.').join('\n\n'));
+  try {
+    await page.route('**/message-navigation?*', route => {
+      const q = new URL(route.request().url()).searchParams;
+      const action = q.get('action');
+      const final = action === 'final_answer';
+      const itemId = final ? 'item-39' : 'item-38';
+      return route.fulfill({ json: { runtime_epoch: 'epoch-1', revision: 1, thread_id: 'thread-1', action,
+        scanned: 2, next_cursor: null, cursor: null, turn_id: q.get('turn_id'), item_id: q.get('item_id'),
+        turns: [{ rawTurnId: 'turn-1', itemId, no: 0, id: 'turn-1:item:' + itemId + ':0',
+          role: final ? 'assistant' : 'user', text: '' }] } });
+    });
+    const tail = page.locator(latestReply + ' .jump-menu');
+    const dialog = page.getByRole('dialog');
+    await tail.click();
+    await dialog.getByRole('button', { name: 'Back to prompt' }).click();
+    const prompt = page.locator('[data-turn-id="turn-1:item:item-38:0"]');
+    await expect.poll(() => visibleText(page, '.u-text', 'Inspect the latest table')).toBe(true);
+    await prompt.locator('.jump-menu').click();
+    await dialog.getByRole('button', { name: 'Final reply' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain line 0.')).toBe(true);
+    await page.locator('.reply-outline-trigger').click();
+    await dialog.getByRole('button', { name: 'End of reply' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain line 89.')).toBe(true);
+    await tail.click();
+    await dialog.getByRole('button', { name: 'Read from start' }).click();
+    await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain line 0.')).toBe(true);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 40_000);
+
+it('cancels a pending time-only prompt search landing on exit', async () => {
+  const { page, errors } = await openPage(320, false, 'Latest reply');
+  const coords = { runtime_epoch: 'epoch-1', revision: 1, thread_id: 'thread-1' };
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.route('**/conversation-search?*', route => route.fulfill({ json: {
+      ...coords, query: '', cursor: null, next_cursor: null, scanned: 1,
+      occurrences: [{ turn_id: 'old', item_id: 'q', kind: 'prompt', time_ms: Date.now(), turn_cursor: null,
+        snippet: 'Past question', snippet_match_range: { start: 0, end: 0 } }],
+    } }));
+    await page.route('**/transcript?*', async route => {
+      if (new URL(route.request().url()).searchParams.get('turn_id') !== 'old') return route.fallback();
+      await delayed;
+      return route.fulfill({ json: { ...coords, turn_id: 'old', view: 'transcript', target_pending: false,
+        turns: [{ id: 'old:item:q:0', role: 'user', no: 0, text: 'Past question', rawTurnId: 'old', itemId: 'q' }],
+        older_cursor: null, newer_cursor: 'newer', full_text: null } });
+    });
+    await page.getByRole('button', { name: 'Prompt history', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Search conversation', exact: true }).click();
+    const panel = page.locator('.conversation-search-panel');
+    await panel.getByLabel('Message type').selectOption('prompts');
+    await panel.getByLabel('Date range').selectOption('today');
+    const request = page.waitForRequest('**/conversation-search?*');
+    await panel.getByRole('button', { name: 'Search', exact: true }).click();
+    const params = new URL((await request).url()).searchParams;
+    expect(params.get('query')).toBe('');
+    expect(params.get('scope')).toBe('prompts');
+    expect(Number(params.get('after_ms'))).toBeLessThanOrEqual(Date.now());
+    expect(Number(params.get('before_ms'))).toBeGreaterThan(Date.now());
+    const locate = page.waitForRequest('**/transcript?*turn_id=old*');
+    await panel.locator('.conversation-search-result').click();
+    const pending = await locate;
+    const aborted = page.waitForEvent('requestfailed', req => req === pending);
+    await page.getByRole('button', { name: 'Exit search' }).click();
+    release();
+    await aborted;
+    await page.locator('.search-reading-bar, .reading-return').waitFor({ state: 'hidden' });
+    expect(await page.locator('[data-turn-id="old:item:q:0"]').count()).toBe(0);
+    expect(await page.locator(latestReply).isVisible()).toBe(true);
+    expect(errors).toEqual([]);
+  } finally { release(); await page.close(); }
+}, 40_000);

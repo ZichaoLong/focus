@@ -17,23 +17,35 @@ const { promptLinks, replyLinks } = useAppearance();
 const mode = computed(() => prompt.value ? promptLinks.value : replyLinks.value);
 const label = computed(() => t(prompt.value ? 'conversation.promptJump' : 'conversation.replyJump'));
 const root = ref<HTMLElement>();
+const tall = ref(false);
+let resize: ResizeObserver | undefined;
 let unregister: (() => void) | undefined;
 onMounted(() => {
   const body = root.value?.closest('.u-turn')?.querySelector<HTMLElement>('.u-bub');
-  if (body && prompt.value) unregister = navigation.register(props.turn.id, body, []);
+  if (body && prompt.value) {
+    unregister = navigation.register(props.turn.id, body, []);
+    const pane = body.closest<HTMLElement>('.panes');
+    if (pane && typeof ResizeObserver !== 'undefined') {
+      resize = new ResizeObserver(() => { tall.value = body.offsetHeight > pane.clientHeight * 0.75; });
+      resize.observe(body);
+      resize.observe(pane);
+    }
+  }
 });
-onBeforeUnmount(() => unregister?.());
+onBeforeUnmount(() => { resize?.disconnect(); unregister?.(); });
 </script>
 
 <template>
-  <div ref="root" class="message-links" :class="mode" role="group" :aria-label="label">
+  <div ref="root" v-show="!prompt || remote || tall" class="message-links" :class="mode" role="group" :aria-label="label">
     <button class="jump-menu" type="button" :aria-label="label" :title="label"
       aria-haspopup="dialog" @click="navigation.open(turn.id)">
       <Icon name="sort" size="sm" />
     </button>
     <div class="jump-buttons">
-      <template v-if="prompt && remote">
-        <button type="button" v-for="action in (['previous_prompt', 'final_answer', 'next_prompt'] as const)"
+      <template v-if="prompt">
+        <button v-if="tall" type="button" :aria-label="t('conversation.replyStart')"
+          :title="t('conversation.replyStart')" @click="navigation.go(turn.id, 'start')"><Icon name="arrow-up" size="sm" /></button>
+        <button type="button" v-for="action in (remote ? ['previous_prompt', 'final_answer', 'next_prompt'] as const : [])"
           :key="action" :aria-label="t('conversation.' + action)" :title="t('conversation.' + action)"
           @click="jumps?.jump(turn, action)">
           <Icon :name="action === 'previous_prompt' ? 'chevron-up' : action === 'next_prompt' ? 'chevron-down' : 'message'" />

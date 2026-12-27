@@ -2054,6 +2054,14 @@
           "symbol": "search_messages"
         },
         {
+          "path": "web/src/focus/conversationSearch.ts",
+          "symbol": "searchFilters"
+        },
+        {
+          "path": "web/src/components/chat/searchLanding.ts",
+          "symbol": "createSearchLanding"
+        },
+        {
           "path": "bot/web_runtime/thread_inspection_wire.py",
           "symbol": "encode_thread_inspection_json"
         },
@@ -2101,6 +2109,8 @@
             "web/test/focus_client/owners/thread-inspection.test.ts",
             "web/test/focus_client/owners/use-focus-web-client.test.ts",
             "web/test/conversation-inspection-surface.test.ts",
+            "web/test/conversation-search.test.ts",
+            "web/test/focus-mobile-editor-browser.test.ts",
             "web/test/focus-detail-panel-surface.test.ts",
             "web/test/focus_client/owners/focus-history-navigation.test.ts",
             "web/test/tool-output-dom-window.test.ts",

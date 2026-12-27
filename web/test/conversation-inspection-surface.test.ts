@@ -4,9 +4,8 @@ import { renderToString } from '@vue/server-renderer';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import FocusConversationSearchPanel, {
-  splitConversationSearchSnippet,
-} from '../src/focus/FocusConversationSearchPanel.vue';
+import FocusConversationSearchPanel from '../src/focus/FocusConversationSearchPanel.vue';
+import { splitConversationSearchSnippet } from '../src/focus/conversationSearch';
 import FocusDetailPanel from '../src/focus/FocusDetailPanel.vue';
 import enFocus from '../src/i18n/locales/en/focus';
 import enTools from '../src/i18n/locales/en/tools';
@@ -263,8 +262,9 @@ describe('bounded conversation inspection surface', () => {
       'async function scrollToRenderedTurn(turnId: string): Promise<boolean> {',
     );
     expect(pane).toContain('scrollToRenderedTurn,');
-    expect(app).toContain('await client.resolveConversationSearchOccurrence(occurrence)');
-    expect(app).toContain('await conversationPaneRef.value?.scrollToRenderedTurn(anchorId);');
+    expect(app).toContain('resolve: () => client.resolveConversationSearchOccurrence(occurrence)');
+    expect(app).toContain('await pane.jumpToMessage(');
+    expect(app).toContain('cancel: client.cancelSearchNavigation');
     expect(app).toContain('client.clearConversationSearch();');
   });
 

@@ -1,4 +1,6 @@
 import { nextTick, onBeforeUnmount, provide, ref, shallowRef, watch, type InjectionKey } from 'vue';
+import { createSearchLanding } from './searchLanding';
+import type { FocusConversationSearchOccurrence } from '../../focus/types';
 import type { ChatTurn } from '../../types';
 import type { JumpAction, MessageAccess, MessageRef } from '../../focus/messageAccess';
 import { captureTranscriptScrollAnchor, type TranscriptScrollAnchor } from './transcriptScrollAnchor';
@@ -14,17 +16,21 @@ export function useMessageJumps(props: {
   top(): number;
   land(pane: HTMLElement, anchor: TranscriptScrollAnchor): void;
 }) {
+  const match = createSearchLanding();
   const previous = shallowRef<ReadingPosition>();
   const pending = ref(false);
   const scanned = ref(0);
   const issue = ref('');
   let request: AbortController | undefined;
+  let searching = false;
   function cancel() {
     request?.abort();
     request = undefined;
+    searching = false;
     pending.value = false;
   }
-  function clear() { cancel(); previous.value = undefined; issue.value = ''; }
+  function cancelSearch() { if (searching) cancel(); }
+  function clear() { match.clear(); cancel(); previous.value = undefined; issue.value = ''; }
   watch(() => [props.sessionId, props.messageAccess], clear, { flush: 'sync' });
   onBeforeUnmount(clear);
 
@@ -47,7 +53,9 @@ export function useMessageJumps(props: {
     const row = visible.find(el => el.getBoundingClientRect().bottom >= rect.top + rect.height * 0.5) ?? visible.at(-1);
     return props.turns.find(turn => turn.id === row?.dataset.turnId);
   }
-  async function jump(origin: MessageRef, action?: JumpAction, restore?: TranscriptScrollAnchor) {
+  async function jump(origin: MessageRef, action?: JumpAction, restore?: TranscriptScrollAnchor, search?: {
+    hit: FocusConversationSearchOccurrence; resolve: () => Promise<string | null>; cancel: () => void;
+  }) {
     const access = props.messageAccess;
     const pane = options.pane();
     if (!pane) return false;
@@ -56,6 +64,7 @@ export function useMessageJumps(props: {
     cancel();
     const controller = new AbortController();
     request = controller;
+    searching = !!search;
     const { signal } = controller;
     pending.value = true;
     scanned.value = 0;
@@ -71,11 +80,13 @@ export function useMessageJumps(props: {
       }
       const present = props.turns.some(turn => turn.id === target.id && turn.itemId === target.itemId
         && turn.rawTurnId === target.rawTurnId);
-      const id = present ? target.id : await access?.locate(target, signal);
+      if (search) signal.addEventListener('abort', search.cancel, { once: true });
+      const id = present ? target.id : search ? await search.resolve() : await access?.locate(target, signal);
       await nextTick();
       if (signal.aborted || options.pane() !== pane) return false;
       if (!id || id !== target.id) throw new Error('Missing target.');
-      if (restore) previous.value = undefined;
+      if (search) match.select(id, search.hit);
+      if (restore || search) previous.value = undefined;
       else remember(before);
       options.land(pane, restore ?? { id, offset: options.top(), scrollTop: pane.scrollTop });
       return true;
@@ -83,10 +94,10 @@ export function useMessageJumps(props: {
       if (!signal.aborted) issue.value = 'jumpFailed';
       return false;
     } finally {
-      if (request === controller) { request = undefined; pending.value = false; }
+      if (request === controller) { request = undefined; searching = false; pending.value = false; }
     }
   }
-  const api = { pending, scanned, issue, previous, position, remember, jump, cancel, clear, center,
+  const api = { match, pending, scanned, issue, previous, position, remember, jump, cancel, cancelSearch, clear, center,
     access: () => props.messageAccess,
     row: (id: string) => props.turns.find(turn => turn.id === id),
     back: () => previous.value && jump(previous.value, undefined, previous.value.anchor),

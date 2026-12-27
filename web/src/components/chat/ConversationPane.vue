@@ -540,6 +540,7 @@ const jumps = useMessageJumps(props, {
   pane: () => panesRef.value, top: replyTopInset, land: beginLanding,
   claim: () => {
     claimOrdinaryScrollAuthority();
+    if (mobileEditorExpanded.value) setComposerSurfaceMode('compact');
     props.cancelTailContext?.();
     historyAutoLoadArmed.value = false;
     abandonScrollbarDrag();
@@ -673,9 +674,18 @@ function beginLanding(pane: HTMLElement, anchor: TranscriptScrollAnchor, end = f
 function landBookmark(pane: HTMLElement): boolean {
   if (!landingAnchor.value) return false;
   const anchor = { ...landingAnchor.value };
+  const matching = jumps.match.has(anchor.id);
+  if (matching) {
+    anchor.node = jumps.match.node(anchor.id, replyNavigation.chunks(anchor.id));
+    anchor.nodeOffset = replyTopInset();
+  }
   landingReady = restoreTranscriptScrollAnchor(pane, anchor, {
     preserveScrollMotion: false, landing: true, end: anchor.end,
   });
+  if (matching && landingReady) {
+    jumps.match.align(pane, anchor.id, findTurnTarget(pane, anchor.id), replyTopInset());
+    anchor.scrollTop = pane.scrollTop;
+  }
   transcriptAnchor = anchor;
   lastScrollTop = pane.scrollTop;
   showPill.value = distanceFromBottom() > BOTTOM_THRESHOLD;
@@ -1620,6 +1630,7 @@ function scrollWriteFenceIsCurrent(fence: ScrollWriteFence): boolean {
 /** Stop every non-Prompt viewport writer, including an in-flight native smooth. */
 function cancelOrdinaryScrollWrites(): void {
   jumps.cancel();
+  jumps.match.clear();
   latestReturn?.abort();
   clearTimeout(landingTimer);
   landingAnchor.value = null;
@@ -2004,6 +2015,18 @@ defineExpose({
   openPromptHistory,
   prepareTimelineMutation: followAfterUserAction,
   scrollToRenderedTurn,
+  readingPosition: jumps.position,
+  jumpToMessage: jumps.jump,
+  cancelSearchJump: jumps.cancelSearch,
+  clearSearchHit() {
+    jumps.cancelSearch();
+    if (landingAnchor.value && jumps.match.has(landingAnchor.value.id)) {
+      clearTimeout(landingTimer);
+      finishLanding();
+    }
+    jumps.match.clear();
+  },
+  messageJumpFailed: jumps.issue,
   returnToLiveTail: handleReturnToLiveTail,
   restoreSavedPosition(id: string, offset: number, chunk?: string) {
     const pane=panesRef.value;
@@ -2055,7 +2078,7 @@ defineExpose({
       ref="conversationTocRef"
       :items="displayedConversationTocItems"
       :get-active-turn-id="getActivePromptId"
-      :historical="viewingHistory"
+      :historical="viewingHistory || !following"
       :session-id="sessionId"
       :narrow-viewport="narrowViewport"
       :inline-visible="!readingMode"
@@ -2071,6 +2094,7 @@ defineExpose({
       @search="handleConversationSearch"
     />
 
+    <slot v-if="!mobileEditorExpanded" name="searchBar" />
     <ReadingReturn v-if="!mobileEditorExpanded" />
     <div ref="chatLayout" class="chat-layout">
       <div
@@ -2396,7 +2420,9 @@ defineExpose({
 }
 
 .conversation-actions { display: contents; }
-.con:has(.reading-return) :deep(.toc-compact-trigger) { margin-top: 36px; }
+.con:has(.reading-return, .search-reading-bar) :deep(.toc-compact-trigger) { margin-top: 40px; }
+.con:has(.reading-return):has(.search-reading-bar) :deep(.toc-compact-trigger) { margin-top: 76px; }
+:global(::highlight(focus-search-hit)) { color: var(--color-text); background: var(--color-accent-soft); }
 /* Keep controls outside the measured transcript so its end marker still
    represents the visible tail during live updates and host resume. */
 .reading-actions {

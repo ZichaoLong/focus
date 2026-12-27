@@ -3,6 +3,9 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provi
 import { useI18n } from 'vue-i18n';
 import Sidebar from '../components/Sidebar.vue';
 import ResizeHandle from '../components/ResizeHandle.vue';
+import type { ReadingPosition } from '../components/chat/messageJumps';
+import type { ConversationSearchInput } from './client-state/thread-inspection';
+import SearchReadingBar from './SearchReadingBar.vue';
 import ConversationPane from '../components/chat/ConversationPane.vue';
 import ReadingModeControls from '../components/chat/ReadingModeControls.vue';
 import NarrowTopBar from '../components/narrow/NarrowTopBar.vue';
@@ -636,6 +639,7 @@ function retryToolDetail(): void {
 
 function openConversationSearch(): void {
   if (!conversationSearchVisible.value) return;
+  conversationPaneRef.value?.cancelSearchJump();
   selectDetail({ kind: 'conversationSearch' });
 }
 
@@ -646,37 +650,66 @@ function resolveConversationTocTarget(turnId: string): Promise<boolean> {
   return client.resolveHistoryPromptTarget(turnId);
 }
 
-function searchConversation(query: string): void {
-  void client.searchConversation({ query });
+const selectedHit = shallowRef<FocusConversationSearchOccurrence>();
+const searchOrigin = shallowRef<ReadingPosition>();
+const searchPage = client.conversationSearchPage;
+const selectedIndex = computed(() => selectedHit.value ? searchPage.value?.occurrences.indexOf(selectedHit.value) ?? -1 : -1);
+const searchView = computed(() => ({
+  form: client.conversationSearchInput.value?.form,
+  selected: selectedIndex.value,
+  previous: !!client.searchHistory.value.length,
+  scanned: client.searchScanned.value,
+  paused: client.searchPaused.value,
+}));
+function resetHit() {
+  selectedHit.value = undefined;
+  searchOrigin.value = undefined;
+  conversationPaneRef.value?.clearSearchHit();
+}
+watch(client.conversationSearchInput, input => { if (!input) resetHit(); }, { flush: 'sync' });
+function searchConversation(input: ConversationSearchInput): void {
+  resetHit();
+  void client.searchConversation(input);
 }
 
-function loadNextConversationSearchPage(): void {
-  const page = client.conversationSearchPage.value;
-  if (!page?.next_cursor) return;
-  void client.searchConversation({
-    query: page.query,
-    cursor: page.next_cursor,
-  });
+async function selectConversationSearchOccurrence(occurrence: FocusConversationSearchOccurrence) {
+  const pane = conversationPaneRef.value;
+  if (!pane || !searchPage.value?.occurrences.includes(occurrence)) return;
+  searchOrigin.value ??= pane.readingPosition();
+  // Dismiss only the panel. Keep the bounded search session while reading.
+  detailSelection.value = null;
+  selectedHit.value = occurrence;
+  await nextTick();
+  if (pane !== conversationPaneRef.value || selectedHit.value !== occurrence || detailSelection.value) return;
+  const id = occurrence.turn_id + ':item:' + occurrence.item_id + ':0';
+  const installed = await pane.jumpToMessage({ id, rawTurnId: occurrence.turn_id, itemId: occurrence.item_id },
+    undefined, undefined, { hit: occurrence, resolve: () => client.resolveConversationSearchOccurrence(occurrence),
+      cancel: client.cancelSearchNavigation });
+  if (!installed && pane.messageJumpFailed && selectedHit.value === occurrence && !detailSelection.value) openConversationSearch();
 }
 
-async function selectConversationSearchOccurrence(
-  occurrence: FocusConversationSearchOccurrence,
-): Promise<void> {
-  const threadId = client.activeThreadId.value;
-  const runtimeEpoch = client.snapshot.value?.runtime_epoch ?? '';
-  const anchorId = await client.resolveConversationSearchOccurrence(occurrence);
-  if (
-    !anchorId
-    || client.activeThreadId.value !== threadId
-    || client.snapshot.value?.runtime_epoch !== runtimeEpoch
-  ) return;
+async function stepSearch(amount: -1 | 1) {
+  if (client.conversationSearchLoading.value) return;
+  const previous = selectedHit.value;
+  let hit = searchPage.value?.occurrences[selectedIndex.value + amount];
+  if (!hit) {
+    const loaded = await client.changeSearchPage(amount > 0 ? 'next' : 'previous');
+    if (!previous || previous !== selectedHit.value || detailSelection.value) return;
+    if (!loaded) {
+      if (client.searchPaused.value || client.conversationSearchError.value) openConversationSearch();
+      return;
+    }
+    hit = searchPage.value?.occurrences.at(amount > 0 ? 0 : -1);
+  }
+  if (hit) await selectConversationSearchOccurrence(hit);
+  else openConversationSearch();
+}
+
+async function returnFromSearch() {
+  const target = searchOrigin.value;
   closeDetail();
   await nextTick();
-  if (
-    client.activeThreadId.value !== threadId
-    || client.snapshot.value?.runtime_epoch !== runtimeEpoch
-  ) return;
-  await conversationPaneRef.value?.scrollToRenderedTurn(anchorId);
+  if (target) await conversationPaneRef.value?.jumpToMessage(target, undefined, target.anchor);
 }
 
 function openMedia(media: ToolMedia): void {
@@ -824,6 +857,7 @@ function mobileBack(): boolean {
   else if (backFromDialog()) return true;
   else if (detailOpen.value) closeDetail();
   else if (mobileEditorExpanded.value) conversationPaneRef.value?.backFromEditor();
+  else if (selectedHit.value) openConversationSearch();
   else return false;
   return true;
 }
@@ -1303,7 +1337,15 @@ onUnmounted(() => {
           @enter-reading-mode="enterReadingMode"
           @exit-reading-mode="chooseNormalMode"
           @mobile-editor-expanded-change="mobileEditorExpanded = $event"
-        />
+        >
+          <template #searchBar>
+            <SearchReadingBar v-if="selectedHit && !detailTarget" :occurrence="selectedHit"
+              :previous="selectedIndex > 0 || searchView.previous" :can-return="!!searchOrigin"
+              :next="selectedIndex + 1 < (searchPage?.occurrences.length ?? 0) || !!searchPage?.next_cursor"
+              :loading="client.conversationSearchLoading.value" @pause="client.pauseSearch"
+              @step="stepSearch" @results="openConversationSearch" @back="returnFromSearch" @exit="closeDetail" />
+          </template>
+        </ConversationPane>
       </main>
 
       <ResizeHandle
@@ -1375,6 +1417,7 @@ onUnmounted(() => {
           :conversation-search-loading="client.conversationSearchLoading.value"
           :conversation-search-error="client.conversationSearchError.value"
           :conversation-search-page="client.conversationSearchPage.value"
+          :search-view="searchView"
           :media-target="mediaTarget"
           :agent-member="agentMember"
           @close="closeDetail"
@@ -1383,7 +1426,8 @@ onUnmounted(() => {
           @cancel-tool-detail="client.cancelToolDetail"
           @retry-tool-detail="retryToolDetail"
           @search-conversation="searchConversation"
-          @next-conversation-search-page="loadNextConversationSearchPage"
+          @change-search-page="client.changeSearchPage"
+          @pause-search="client.pauseSearch"
           @select-conversation-search-occurrence="selectConversationSearchOccurrence"
         />
       </aside>

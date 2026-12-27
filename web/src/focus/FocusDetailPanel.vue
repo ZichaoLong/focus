@@ -6,6 +6,8 @@ import ThinkingPanel from '../components/chat/ThinkingPanel.vue';
 import ToolDiffPanel from '../components/chat/ToolDiffPanel.vue';
 import Button from '../components/ui/Button.vue';
 import type { AgentMember, AppGoal, ToolCall, ToolMedia } from '../types';
+import type { ConversationSearchInput } from './client-state/thread-inspection';
+import type { SearchView } from './conversationSearch';
 import FocusConversationSearchPanel from './FocusConversationSearchPanel.vue';
 import FocusMediaPanel from './FocusMediaPanel.vue';
 import FocusRuntimeDetailsPanel from './FocusRuntimeDetailsPanel.vue';
@@ -38,6 +40,7 @@ const props = defineProps<{
   conversationSearchLoading: boolean;
   conversationSearchError: boolean;
   conversationSearchPage: FocusThreadConversationSearchPage | null;
+  searchView?: SearchView;
   mediaTarget: ToolMedia | null;
   agentMember: AgentMember | null;
 }>();
@@ -66,8 +69,9 @@ const emit = defineEmits<{
   controlGoal: [action: 'pause' | 'resume' | 'cancel'];
   cancelToolDetail: [];
   retryToolDetail: [];
-  searchConversation: [query: string];
-  nextConversationSearchPage: [];
+  searchConversation: [input: ConversationSearchInput];
+  changeSearchPage: [direction: 'previous' | 'next' | 'resume'];
+  pauseSearch: [];
   selectConversationSearchOccurrence: [occurrence: FocusConversationSearchOccurrence];
 }>();
 </script>
@@ -114,9 +118,11 @@ const emit = defineEmits<{
     :loading="conversationSearchLoading"
     :error="conversationSearchError"
     :page="conversationSearchPage"
+    :view="searchView"
     @close="emit('close')"
     @search="emit('searchConversation', $event)"
-    @next="emit('nextConversationSearchPage')"
+    @move="emit('changeSearchPage', $event)"
+    @pause="emit('pauseSearch')"
     @select="emit('selectConversationSearchOccurrence', $event)"
   />
   <FocusMediaPanel
