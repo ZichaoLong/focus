@@ -232,6 +232,7 @@ guards and may not retain parallel key or enum inventories.
 - v43 adds compact mobile reading pages for the selected thread, an opt-in registration scope header, and the `session_revoked` reason on explicit revocation. [Mobile record contract](./focus-mobile.md#on-device-offline-records)
 - v44 adds the read-only `POST /api/mobile/record-status` for scope-bound metadata checks of local thread ids in the cleanup view. This request does not renew the session.
 - v45 adds session-bound print snapshots, expiring PDF jobs and file delivery. The existing export endpoint authorizes the source.
+- v47 adds message navigation, nearby Prompts and type/time search. Deploy the service and browser assets together.
 - v46 adds preparation and single-step execution for archived thread batches. Deploy the service and browser assets together.
 
 ## 4. Endpoint and Event Admission

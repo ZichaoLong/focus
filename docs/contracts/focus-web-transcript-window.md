@@ -106,6 +106,15 @@ context is captured with the request, retained during loading/errors and cleared
 content. Old requests cannot replace a newer tool's content or title.
 Explicit full-read transfer/memory costs depend on the chosen item and its bounded source page.
 
+Paginated threads read `GET /api/threads/{thread_id}/message-navigation` under the same selected-thread and document checks as the transcript.
+An exact turn_id and item_id identify the origin. previous_prompt and next_prompt cross turns in userMessage order.
+related_prompt finds the nearest earlier question in this turn. first_prompt starts at the turn boundary.
+A hookPrompt carries injectedPrompt and never counts as a question. final_answer requires a completed turn and
+nonempty text in the last explicit final_answer in its summary. No earlier candidate substitutes for it.
+nearby_prompts returns bounded titles in the requested direction, inclusive descending and exclusive ascending.
+Empty pages with next_cursor allow continuation. Cursors bind to the query and observation. Older upstreams
+page through the source turn without synthesizing upstream cursors.
+
 ## Tool group presentation
 
 Consecutive tool-summary rows within one `rawTurnId` form a presentation group. Blank

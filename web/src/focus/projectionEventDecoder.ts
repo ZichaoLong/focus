@@ -368,6 +368,7 @@ function isCronTurnData(value: unknown): boolean {
 
 export function isFocusWireChatTurn(value: unknown): value is Record<string, unknown> {
   if (!isFocusWireRecord(value) || hasOwn(value, 'compactTool')) return false;
+  if (!optionalProperty(value, 'injectedPrompt', item => item === true && value.role === 'user')) return false;
   if (!optionalProperty(value, 'codexRecordedAtMs', item => isNonNegativeSafeInteger(item) && item <= 8_640_000_000_000_000)) return false;
   if (!optionalProperty(value, 'clientUserMessageId', item => typeof item === 'string' && item.startsWith('focus-web:') && isCanonicalWebMutationId(item.slice(10)))) return false;
   if (!optionalProperty(value, 'promptTiming', item => isFocusWireRecord(item)

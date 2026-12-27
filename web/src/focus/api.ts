@@ -33,7 +33,7 @@ import type {
   FocusForkResult,
   FocusHistoryEditPrompt,
   FocusThreadList,
-  FocusThreadConversationSearchPage,
+  FocusThreadConversationSearchPage, FocusMessageNavigationPage, FocusMessageNavigationQuery,
   FocusThreadScope,
   FocusThreadSnapshot,
   FocusThreadToolDetailScanPage,
@@ -82,7 +82,7 @@ import {
   decodeFocusRequestResponseResult,
   decodeFocusPromptResultReceipt,
   decodeFocusThreadList,
-  decodeFocusThreadConversationSearchPage,
+  decodeFocusThreadConversationSearchPage, decodeMessageNavigation,
   decodeFocusThreadSnapshot,
   decodeFocusThreadToolDetailScanPage,
   decodeFocusTurnPage,
@@ -286,6 +286,7 @@ export interface FocusWebApiPort {
   listExportTurns(threadId: string, cursor?: string, signal?: AbortSignal): Promise<FocusExportTurnPage>;
   mobileReadScope?: string;
   readMobileRecords?(thread: string, cursor: string | null, signal: AbortSignal): Promise<RecordPage>;
+  messageNavigation?(thread: string, query: FocusMessageNavigationQuery, signal: AbortSignal): Promise<FocusMessageNavigationPage>;
   readTranscriptWindow(threadId: string, query?: FocusTranscriptQuery, signal?: AbortSignal): Promise<FocusTranscriptPage>;
   exportThreadData(threadId: string): Promise<Blob>;
   readToolDetail(
@@ -674,6 +675,11 @@ export class FocusWebApi implements FocusWebApiPort {
     return this.request('mobile_records', decodeRecordPage, 'mobile reading page', {
       parameters: {thread_id: thread}, query: new URLSearchParams(cursor ? {cursor} : {}), signal,
     });
+  }
+
+  messageNavigation(thread: string, query: FocusMessageNavigationQuery, signal: AbortSignal) {
+    return this.request('thread_message_navigation', value => decodeMessageNavigation(value, thread, query),
+      'message navigation', { parameters: { thread_id: thread }, query: new URLSearchParams({ ...query }), signal });
   }
 
   async readTranscriptWindow(threadId: string, query: FocusTranscriptQuery = {}, signal?: AbortSignal): Promise<FocusTranscriptPage> {

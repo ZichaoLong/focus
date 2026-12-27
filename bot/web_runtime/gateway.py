@@ -167,6 +167,7 @@ class WebGatewayPorts:
     prepare_export_thread_data: Callable[..., Any]
     run_prepared_thread_data_export: Callable[[Any], bytes]
     prepare_tool_detail: Callable[..., Any]
+    prepare_message_navigation: Callable[..., Any]
     prepare_conversation_search: Callable[..., Any]
     prepare_transcript_window: Callable[..., Any]
     start_thread: Callable[..., dict[str, Any]]

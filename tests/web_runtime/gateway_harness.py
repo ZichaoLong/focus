@@ -137,6 +137,7 @@ class WebGatewayHarness(unittest.IsolatedAsyncioTestCase):
                     "inspection",
                     {"args": args, "kwargs": kwargs},
                 ),
+                prepare_message_navigation=lambda *args, **kwargs: ("inspection", kwargs),
                 prepare_transcript_window=lambda *args, **kwargs: (
                     "transcript",
                     {"args": args, "kwargs": kwargs},

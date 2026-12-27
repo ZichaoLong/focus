@@ -10,6 +10,7 @@ from bot.adapters.base import (
     ThreadItemsPage,
     ThreadSearchOccurrencesPage,
     ThreadSnapshot,
+    ThreadTurnsPage,
 )
 from bot.codex_protocol.client import (
     CodexRpcError,
@@ -28,6 +29,7 @@ from bot.web_runtime.document_registry import (
     WebDocumentOperationReceipt,
     WebDocumentRegistry,
 )
+from bot.web_runtime.message_navigation import MessageReader, NavigationRequest, read_message_navigation
 from bot.web_runtime.projection import project_thread_inspection_tool
 from bot.web_runtime.selection_coordinator import (
     WebSelectionCoordinator,
@@ -76,6 +78,7 @@ class WebThreadInspectionPorts:
     capture_connection_generation: Callable[[], int]
     run_if_connection_generation: Callable[[int, Callable[[], Any]], Any]
     live_transcript_item: Callable[[str, str, str], dict[str, Any] | None]
+    list_thread_turns: Callable[..., ThreadTurnsPage] | None = None
     attachment_url_for_path: Callable[..., str] | None = None
     attachment_url_for_id: Callable[[str], str] | None = None
 
@@ -111,8 +114,23 @@ class WebThreadConversationSearchPreparation:
     revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class WebMessageNavigationPreparation:
+    client_id: str
+    thread_id: str
+    request: NavigationRequest
+    cursor: str | None
+    document: WebDocumentOperationReceipt
+    observation: WebThreadReadObservationReceipt
+    connection_generation: int
+    deadline: float
+    runtime_epoch: str
+    revision: int
+
+
 WebThreadInspectionPreparation = (
-    WebThreadToolDetailPreparation | WebThreadConversationSearchPreparation
+    WebMessageNavigationPreparation
+    | WebThreadToolDetailPreparation | WebThreadConversationSearchPreparation
     | WebThreadTranscriptPreparation
 )
 
@@ -309,7 +327,8 @@ class WebThreadInspectionService:
 
         if not isinstance(
             prepared,
-            (WebThreadToolDetailPreparation, WebThreadConversationSearchPreparation, WebThreadTranscriptPreparation),
+            (WebThreadToolDetailPreparation, WebThreadConversationSearchPreparation,
+             WebMessageNavigationPreparation, WebThreadTranscriptPreparation),
         ):
             raise TypeError("prepared Web thread inspection is required")
         profile: WebWriterProfile | None = None
@@ -335,6 +354,13 @@ class WebThreadInspectionService:
                         attachment_url_for_id=self._ports.attachment_url_for_id,
                     ),
                 )
+            elif isinstance(prepared, WebMessageNavigationPreparation):
+                snapshot = self._read_paginated_thread(prepared, operation="message navigation")
+                result = read_message_navigation(self._message_reader(prepared), prepared.request, prepared.cursor)
+                effect = WebThreadInspectionEffect(snapshot=snapshot, payload={
+                    "runtime_epoch": prepared.runtime_epoch, "revision": prepared.revision,
+                    "thread_id": prepared.thread_id, **result,
+                })
             elif isinstance(prepared, WebThreadToolDetailPreparation):
                 effect = self._execute_tool_detail(prepared)
             else:
@@ -465,6 +491,30 @@ class WebThreadInspectionService:
             message="This tool-detail scan page exceeds the Focus Web response limit.",
         )
         return WebThreadInspectionEffect(snapshot=snapshot, payload=payload)
+
+    def prepare_message_navigation(
+        self, client_id: str, thread_id: str, *, action: str, turn_id: str, item_id: str,
+        direction: str = "desc", cursor: str | None = None,
+    ) -> WebMessageNavigationPreparation:
+        request = NavigationRequest(action, self._require_locator(turn_id, field="turn_id"),
+                                    self._require_locator(item_id, field="item_id"), direction)
+        client, thread, document, observation, generation, coordinates = self._prepare_selected_thread(
+            client_id, thread_id, operation="thread_message_navigation",
+        )
+        return WebMessageNavigationPreparation(
+            client, thread, request, self._require_search_cursor(cursor), document, observation, generation,
+            self._monotonic() + self._timeout_seconds, str(coordinates["runtime_epoch"]), int(coordinates["revision"]),
+        )
+
+    def _message_reader(self, prepared: WebMessageNavigationPreparation | WebThreadConversationSearchPreparation) -> MessageReader:
+        if self._ports.list_thread_turns is None:
+            raise RuntimeError("Missing Web turn reader")
+        return MessageReader(
+            prepared.thread_id, prepared.connection_generation,
+            lambda: self._remaining(prepared.deadline, operation="read messages"),
+            self._ports.list_thread_items, self._ports.list_thread_turns,
+            f"{prepared.runtime_epoch}:{prepared.observation.revision}",
+        )
 
     def prepare_conversation_search(
         self,
@@ -625,6 +675,7 @@ class WebThreadInspectionService:
             operation = (
                 "transcript" if isinstance(prepared, WebThreadTranscriptPreparation) else "tool_detail"
                 if isinstance(prepared, WebThreadToolDetailPreparation)
+                else "message_navigation" if isinstance(prepared, WebMessageNavigationPreparation)
                 else "conversation_search"
             )
             classified = classify_thread_inspection_error(

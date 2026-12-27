@@ -689,6 +689,27 @@ export interface FocusThreadToolDetailScanPage extends FocusCoordinates {
   detail: FocusThreadToolDetailPayload | null;
 }
 
+export type MessageAction = FocusWebWireEnum<'message_navigation_action'>;
+
+export interface FocusMessageNavigationQuery {
+  action: MessageAction;
+  turn_id: string;
+  item_id: string;
+  direction?: 'asc' | 'desc';
+  cursor?: string;
+}
+
+export interface FocusMessageNavigationPage extends FocusCoordinates {
+  thread_id: string;
+  turn_id: string;
+  item_id: string;
+  action: MessageAction;
+  cursor: string | null;
+  next_cursor: string | null;
+  turns: ChatTurn[];
+  scanned: number;
+}
+
 export interface FocusConversationSearchMatchRange {
   start: number;
   end: number;

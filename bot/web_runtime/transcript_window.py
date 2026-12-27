@@ -142,6 +142,8 @@ def project_transcript_item(
         turn["id"] = f"{turn_id}:item:{item_id}:{index}"
         turn["rawTurnId"] = turn_id
         turn["itemId"] = item_id
+        if item.get("type") == "hookPrompt":
+            turn["injectedPrompt"] = True
         if item.get('type') == 'userMessage':
             timing = project_reply_metadata(item, started_at_ms=started_at_ms, completed_at_ms=completed_at_ms)
             recorded = timing.get('startedAtMs', timing.get('completedAtMs'))
@@ -362,7 +364,8 @@ def _read_transcript_page(
                 row["sourceCursor"] = source_cursor
             if prepared.view == "prompts":
                 title, clipped = bounded_summary_prompt_text(row.get("text", ""))
-                row = {key: row[key] for key in ("id", "role", "no", "rawTurnId", "itemId")}
+                row = {key: row[key] for key in ("id", "role", "no", "rawTurnId", "itemId",
+                       "codexRecordedAtMs", "clientUserMessageId") if key in row}
                 row["text"] = title + ("…" if clipped else "")
             turns.append(row)
     payload = {

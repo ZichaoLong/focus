@@ -91,6 +91,13 @@ Focus 合成的当前计划与整轮 diff 标记为 live-only，其完整内容�
 陈旧读取至多原请求重试一次，其他错误显示具体原因。显式全文读取的内存与传输成本取决于
 所选条目及其有界来源页。
 
+分页线程的 `GET /api/threads/{thread_id}/message-navigation` 在与正文相同的选中线程和文档校验下读取。
+来源必须有精确的 turn_id、item_id。previous_prompt / next_prompt 跨轮次按条目顺序查找 userMessage，
+related_prompt 只在本轮向前找最近提问，first_prompt 从本轮开头找。hookPrompt 标为 injectedPrompt，
+不能当作提问。final_answer 要求轮次已完成，摘要中最后一条显式 final_answer 有正文，不能回退到更早的候选。
+nearby_prompts 沿指定方向返回有界标题，逆序含当前提问，正序排除起点。返回空页但仍有 next_cursor 时
+继续扫描。游标绑定本次查询和观察版本。旧上游按轮次分页找起点，不拼接上游游标。
+
 ## 工具组展示
 
 同一 `rawTurnId` 中连续的工具摘要行组成展示组；空白文本/推理占位不打断组，

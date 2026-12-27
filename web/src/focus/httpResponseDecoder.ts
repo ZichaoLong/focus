@@ -33,7 +33,7 @@ import type {
   FocusRequestResponseResult,
   FocusRuntimeIdentity,
   FocusThreadList,
-  FocusThreadConversationSearchPage,
+  FocusThreadConversationSearchPage, FocusMessageNavigationPage, FocusMessageNavigationQuery,
   FocusThreadSnapshot,
   FocusThreadSummary,
   FocusThreadToolDetailFull,
@@ -1127,6 +1127,22 @@ function isUtf16Boundary(value: string, offset: number): boolean {
   const next = value.charCodeAt(offset);
   return !(previous >= 0xd800 && previous <= 0xdbff
     && next >= 0xdc00 && next <= 0xdfff);
+}
+
+export function decodeMessageNavigation(value: unknown, thread: string,
+  request: FocusMessageNavigationQuery): FocusMessageNavigationPage | null {
+  if (!isRequiredRecord('message_navigation_page', value) || !hasExactRequiredFields('message_navigation_page', value)
+    || !hasCoordinates(value) || value.thread_id !== thread || value.turn_id !== request.turn_id
+    || value.item_id !== request.item_id || value.action !== request.action
+    || !isFocusWebWireEnum('message_navigation_action', value.action)
+    || value.cursor !== (request.cursor ?? null) || !isNonNegativeSafeInteger(value.scanned)
+    || (value.next_cursor !== null && (!isExactCursor(value.next_cursor) || value.next_cursor === value.cursor))
+    || !isFocusTranscriptWindow(value.turns, value.action === 'nearby_prompts' ? 100 : 1)
+    || !value.turns.every(row => isNonEmptyTrimmedString(row.rawTurnId) && isNonEmptyTrimmedString(row.itemId)
+      && row.id === `${row.rawTurnId}:item:${row.itemId}:0` && !row.injectedPrompt
+      && row.role === (request.action === 'final_answer' ? 'assistant' : 'user')
+      && (request.action === 'nearby_prompts' || request.action === 'previous_prompt' || request.action === 'next_prompt' || row.rawTurnId === request.turn_id))) return null;
+  return value as unknown as FocusMessageNavigationPage;
 }
 
 function isConversationSearchOccurrence(value: unknown): boolean {

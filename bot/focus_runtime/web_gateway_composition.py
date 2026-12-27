@@ -154,6 +154,9 @@ def compose_web_gateway(
                 item_id,
                 **kwargs,
             ),
+            prepare_message_navigation=lambda client_id, thread_id, **kwargs: ingress().prepare_external_transaction(
+                web_runtime.prepare_message_navigation, client_id, thread_id, **kwargs,
+            ),
             prepare_conversation_search=lambda client_id,
             thread_id,
             **kwargs: ingress().prepare_external_transaction(

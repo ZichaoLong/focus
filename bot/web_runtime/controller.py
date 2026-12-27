@@ -106,6 +106,7 @@ from bot.web_runtime.thread_open_coordinator import (
 from bot.web_runtime.thread_inspection import (
     WebThreadConversationSearchPreparation,
     WebThreadInspectionPorts,
+    WebMessageNavigationPreparation,
     WebThreadInspectionPreparation,
     WebThreadInspectionService,
     WebThreadToolDetailPreparation,
@@ -526,6 +527,7 @@ class WebRuntimeController:
                 attachment_url_for_id=self._workspace.attachment_url,
                 read_thread=ports.read_thread,
                 list_thread_items=ports.list_thread_items,
+                list_thread_turns=ports.list_thread_turns,
                 search_thread_occurrences=ports.search_thread_occurrences,
                 coordinates=projection.coordinates,
                 capture_connection_generation=ports.capture_connection_generation,
@@ -1014,6 +1016,7 @@ class WebRuntimeController:
             (
                 WebThreadToolDetailPreparation,
                 WebThreadConversationSearchPreparation,
+                WebMessageNavigationPreparation,
                 WebThreadTranscriptPreparation,
             ),
         ):
@@ -1259,6 +1262,9 @@ class WebRuntimeController:
             change_index=change_index,
             cursor=cursor,
         )
+
+    def prepare_message_navigation(self, client_id: str, thread_id: str, **kwargs: Any) -> WebMessageNavigationPreparation:
+        return self._thread_inspection.prepare_message_navigation(client_id, thread_id, **kwargs)
 
     def prepare_conversation_search(
         self,

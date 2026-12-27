@@ -172,6 +172,7 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 - v43 增加按已选线程读取紧凑离线文字页的 GET、按需返回的注册范围响应头，以及显式撤销会话时的 `session_revoked` 原因。读取和查找沿用现有 document 屏障。[移动端记录合同](./focus-mobile.zh-CN.md#本机离线记录)
 - v44 增加清理页的只读 `POST /api/mobile/record-status`，核对当前 document 与离线副本的授权范围，按本机线程 ID 批量返回元数据状态。该请求不续期会话。
 - v45 增加会话内打印快照、限时 PDF 任务与文件下载，正文由原有导出接口授权。
+- v47 增加消息定位、附近 Prompt 和按类型与时间搜索。服务与浏览器资源须同版本部署。
 - v46 增加已归档线程的批量准备和逐项执行接口。服务与浏览器资源须同版本部署。
 
 ## 4. Endpoint 与 event admission

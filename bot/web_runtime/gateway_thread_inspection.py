@@ -114,6 +114,13 @@ class WebGatewayThreadInspectionMixin:
             )
         )
 
+    async def _handle_thread_message_navigation(self, request: web.Request) -> web.Response:
+        client_id = self._required_client_id(request)
+        return _inspection_json_response(await self._staged_document_request_to_thread(
+            self._ports.prepare_message_navigation, request, client_id, request.match_info["thread_id"],
+            **request_decoder.decode_message_navigation_query(request.query),
+        ))
+
     async def _handle_thread_conversation_search(
         self,
         request: web.Request,

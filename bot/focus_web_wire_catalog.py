@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Final, Mapping, TypeVar
 
 
-FOCUS_WEB_WIRE_VERSION: Final = 46
+FOCUS_WEB_WIRE_VERSION: Final = 47
 FOCUS_WEB_RUNTIME_NOTICE_FIELD_LIMIT_BYTES: Final = 16 * 1024
 _NAME_RE = re.compile(r"\A[a-z][a-z0-9_]*\Z")
 _PATH_PARAMETER_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
@@ -278,6 +278,10 @@ FOCUS_WEB_ENDPOINTS: Final = (
         "_handle_thread_tool_detail",
     ),
     FocusWebEndpointSpec(
+        "thread_message_navigation", "GET", "/api/threads/{thread_id}/message-navigation",
+        "_handle_thread_message_navigation",
+    ),
+    FocusWebEndpointSpec(
         "thread_conversation_search",
         "GET",
         "/api/threads/{thread_id}/conversation-search",
@@ -456,6 +460,7 @@ FOCUS_WEB_EVENTS: Final = (
 )
 
 FOCUS_WEB_ENUMS: Final = (
+    _enum("message_navigation_action", "previous_prompt next_prompt related_prompt first_prompt final_answer nearby_prompts"),
     _enum('prompt_first_output_status', 'not_recorded pending observed interrupted unassociated not_observed'),
     _enum('prompt_timing_result', 'unconfirmed succeeded known_no_effect outcome_unknown'),
     _enum('prompt_browser_result', 'succeeded known_no_effect outcome_unknown pending'),
@@ -836,6 +841,11 @@ FOCUS_WEB_RECORDS: Final = (
         "runtime_epoch revision thread_id turn_id item_id kind change_index "
         "status cursor next_cursor scanned_items view detail",
         "kind:thread_tool_kind status:tool_detail_scan_status view:tool_detail_view",
+    ),
+    _record(
+        "message_navigation_page", "FocusMessageNavigationPage",
+        "runtime_epoch revision thread_id turn_id item_id action cursor turns next_cursor scanned",
+        "action:message_navigation_action",
     ),
     _record(
         "conversation_search_match_range",

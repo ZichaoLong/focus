@@ -12,6 +12,7 @@ from typing import Any
 
 from aiohttp import web
 
+from bot.focus_web_wire_catalog import FOCUS_WEB_ENUM_BY_NAME
 from bot.web_runtime.contract import WebRuntimeError
 from bot.web_runtime.turn_window import parse_turn_window_limit
 
@@ -102,6 +103,20 @@ def decode_tool_detail_query(query: object) -> tuple[str, int | None, str | None
     ):
         raise WebRuntimeError(message, code="invalid_tool_detail_query", status=400)
     return view, change_index, cursor
+
+
+def decode_message_navigation_query(query: object) -> dict[str, str]:
+    message = "A message jump requires an action and exact source locator."
+    values = _decode_exact_query(
+        query, required=frozenset({"action", "turn_id", "item_id"}),
+        optional=frozenset({"cursor", "direction"}), code="invalid_message_navigation", message=message,
+    )
+    if (values["action"] not in FOCUS_WEB_ENUM_BY_NAME["message_navigation_action"].values
+            or ("direction" in values and (values["action"] != "nearby_prompts"
+                                          or values["direction"] not in {"asc", "desc"}))
+            or any(not v or v != v.strip() or len(v) > 4096 for v in values.values())):
+        raise WebRuntimeError(message, code="invalid_message_navigation", status=400)
+    return values
 
 
 def decode_conversation_search_query(query: object) -> tuple[str, str | None]:

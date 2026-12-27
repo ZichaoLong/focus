@@ -10,6 +10,16 @@ from tests.web_runtime.gateway_harness import WebGatewayHarness
 
 
 class ThreadInspectionGatewayTests(WebGatewayHarness):
+    async def test_message_navigation_is_a_closed_selected_document_read(self):
+        await self._authenticate()
+        doc = await self._register_document(resume_client_id="jump", incarnation_id="jump-doc")
+        url = f"{self.endpoint}/api/threads/t/message-navigation?turn_id=t&item_id=i&action="
+        for action, status in (("nearby_prompts&direction=asc", 200), ("first_prompt", 200),
+                               ("tools", 400), ("next_prompt&action=next_prompt", 400),
+                               ("related_prompt&direction=asc", 400), ("final_answer&cursor=", 400)):
+            async with self.session.get(url + action, headers=self._client_headers(doc)) as response:
+                self.assertEqual(response.status, status)
+
     async def test_transcript_read_is_authenticated_staged_and_closed_query(self) -> None:
         await self._authenticate()
         document = await self._register_document(
