@@ -24,6 +24,13 @@ Chat prose preserves ordinary newlines, explicit hard breaks and blank-line
 paragraphs. Code retains its lines and indentation. A bold sentence without a
 following source newline does not become a standalone heading or paragraph.
 
+In chat replies, fences with no language or with a case-insensitive `text`, `txt` or
+`plaintext` label expand to their full height. In normal and reading modes the
+conversation handles vertical scrolling. Preserve line breaks, spaces and indentation.
+Wide lines scroll horizontally inside the block without wrapping, so text diagrams
+stay aligned. This applies to streaming, completed and chunked replies. Copy still
+uses the complete source of the block.
+
 Text, inline math, emphasis, links and inline code inside table cells share one
 inline flow. Long-reply rendering optimizations and inline-node boundaries must
 not introduce line breaks or paragraph gaps. Paragraph spacing does not apply
@@ -117,6 +124,11 @@ shorter at the same total width and that its columns still resize manually.
 Also check complete cells around pipe-containing formulas, copied source,
 streaming closure and print fallback.
 A narrow viewport does not establish compatibility with every device's fonts.
+
+At wide and narrow widths in both modes, check that tall plain text blocks scroll
+with the conversation, wide lines scroll horizontally inside each block and
+program code retains its existing height behavior. Check the layout after a
+trailing newline during streaming and after a long reply is grouped into chunks.
 
 Mermaid checks include whole previews and fitting for very wide/tall diagrams, zoom anchors,
 pan bounds, multi-touch and cancellation, rotation, conversation scroll restoration, source

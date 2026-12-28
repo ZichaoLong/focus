@@ -509,6 +509,24 @@ it.each([1280, 390])('keeps readable history while confirming a live tool burst 
   }, { pages, running: true });
 }, 45_000);
 
+it('keeps a streaming text fence at full height through a final newline and long-reply regrouping', async () => {
+  const start = '~~~text\n' + '  ├─► step\n'.repeat(40);
+  const live = reply('diagram', start);
+  live.reply = { state: 'generating' };
+  await fixture(390, 0, async ({ page, update }) => {
+    const row = page.locator('[data-turn-id="turn-1:item:diagram:0"]');
+    const block = row.locator('.md-code-block pre');
+    await block.locator('code').waitFor();
+    expect(await block.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    const diagram = start + ('  ├─► ' + '─'.repeat(80) + '\n').repeat(400) + '  └─► done\n';
+    update(reply('diagram', diagram + '~~~'));
+    await row.locator('.markdown-chunk pre code').filter({ hasText: 'done' }).waitFor();
+    await expectVisibleTail(page);
+    expect(await block.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    expect(await block.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  }, { pages: [[...tools(1, 2), live]], running: true });
+}, 35_000);
+
 it('offers navigation when a live item completes and keeps following a visible short reply', async () => {
   const live = reply('live', '## First\n\n## Second\n\nStill working.');
   live.reply = { state: 'generating' };

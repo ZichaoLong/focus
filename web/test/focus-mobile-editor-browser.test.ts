@@ -720,6 +720,46 @@ it.each([true, false])('restores a long reply from a cold mid-message bookmark (
   } finally { await page.close(); }
 }, 40_000);
 
+it('scrolls tall text diagrams with the conversation and keeps wide lines inside each block', async () => {
+  const diagram = ['  start ' + '─'.repeat(160) + '► end', ...Array(44).fill('    │'), '    └──► done'].join('\n');
+  const source = ['python', 'text', 'TXT', 'plaintext', ''].map(lang =>
+    '~~~' + lang + '\n' + diagram + '\n~~~').join('\n\n');
+  const { page, errors } = await openPage(390, false, source);
+  try {
+    const pane = page.locator('.panes');
+    const blocks = page.locator(latestReply + ' .md-code-block pre');
+    await blocks.nth(4).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    for (const reading of [false, true]) {
+      if (reading) await page.locator('[data-reading-mode-toggle][aria-label="Enter reading mode"]:visible').click();
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        const layout = await blocks.evaluateAll(items => items.map(el => {
+          el.scrollLeft = el.scrollWidth;
+          return {
+            vertical: el.scrollHeight > el.clientHeight + 1,
+            horizontal: el.scrollLeft > 0,
+            source: el.querySelector('code')?.textContent,
+          };
+        }));
+        expect(layout.map(block => block.vertical)).toEqual([true, false, false, false, false]);
+        for (const block of layout.slice(1)) {
+          expect(block.horizontal).toBe(true);
+          expect(block.source).toBe(diagram);
+        }
+        expect(await pane.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+    }
+    const last = blocks.last();
+    await last.hover();
+    const before = await pane.evaluate(el => el.scrollTop);
+    await page.mouse.wheel(0, -180);
+    await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeLessThan(before);
+    expect(await last.evaluate(el => el.scrollTop)).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 40_000);
+
 it('offers a start action for a short reply without turning a single heading into an outline', async () => {
   const { page, errors } = await openPage(320, false,
     'Opening words.\n\n## One title\n\n> ### In a quote\n\n- Item\n  ### In a list\n\n~~~text\n## In code\n~~~\n\n##\n\nDone.');

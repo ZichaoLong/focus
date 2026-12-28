@@ -40,6 +40,7 @@ const { t } = useI18n();
 const replyNavigation = inject(replyNavigationKey, null);
 const { tableLayout } = useAppearance();
 provide('focusFitChatTables', computed(() => tableLayout.value === 'fit'));
+provide('focusExpandTextBlocks', true);
 
 onUnmounted(() => {
   if (copiedTimer !== null) {

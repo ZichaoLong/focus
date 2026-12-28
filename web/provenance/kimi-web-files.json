@@ -44,7 +44,7 @@
     "src/components/chat/AuthMedia.vue": "daaf4cd5a8ffe93f86383f20e8abbc4e55e7b859ab2abc5f3c64a93cb3b52b45",
     "src/components/chat/ChatDock.vue": "e7f404189ce95b5dffb8bfa67d91c8e5288b9b9937f17c9699e4bb14c8fc9605",
     "src/components/chat/ChatHeader.vue": "86065eab608a0a41130f0c1423ab6f43a393c8169b75ce206a554b9a6cf42760",
-    "src/components/chat/ChatPane.vue": "3d5328a3e6d4a0e0ec37e474708fb1539fa65752f75c2bd005caff52e5a3b73a",
+    "src/components/chat/ChatPane.vue": "fe03c13dbeed5b2b5932ba0546b16fd6c2e603232e40fdc327acc5993525a6ae",
     "src/components/chat/Composer.vue": "c5bfa136792bdd5616581fca6cbea4a15dcfaf070c25ff1d73acd17cbb4c3f95",
     "src/components/chat/ConversationPane.vue": "a511b9c2afba03e857ee8aa6fa0ecb2ad8935466e4b8e066b7763defe652ea4c",
     "src/components/chat/ConversationToc.vue": "38189c701c89786e0ab4d3413a2e8a48d528a14eb9bc916ee3f39fd5356ceab1",
