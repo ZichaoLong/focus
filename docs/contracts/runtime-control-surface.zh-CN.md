@@ -55,7 +55,7 @@ turn 期间设置控件仍可修改，并明确作用于下一次 eligible Web t
 attachment 准入与 scope generation 都只以它为准。`WebDocumentRegistry.materialized_thread_id` 只证明
 当前进程已成功安装某次 selection；older-history 准入因此要求这两项事实都等于请求 target，materialized
 值不能授权 durable profile 并未选择的 target。实例 browser-open 意图、关闭版本、desired-client edge 与 subscription outcome 只归
-`WebRuntimeInterestRegistry` 所有，两个 selection 事实都不能替代它。
+`WebRuntimeInterestRegistry` 所有，两个 selection 事实都不能替代它。默认仅打开集合与保留开关在本实例持久化。启动恢复集合本身不取得订阅、运行时租约或 writer。
 
 当上游权威事实使已选 target 变得不可用，或用户关闭实例内浏览器线程时，Focus 只 compare-and-clear 与它 exact match 的 durable
 selection。该 store transaction 会原子地把 selection 改为 draft 并令 `scope_generation` 加一；重复处理
@@ -154,7 +154,7 @@ memory 行为，应直接通过上游 Codex 处理，而不是走项目自管的
 - binding-wise next-turn settings 保留
 - 绑定旧 backend generation 的 exact 进程内 request/effect record 随该 generation 一起退休；
   不存在需要带到新 generation 的 durable retained-operation、server-request settlement 或 interaction-lineage fence
-- 确认 stop 后清空实例 browser-open 集合并清理对应 selection；不自动 resume 打开列表。详见[浏览器打开与关闭](./focus-web-wire.zh-CN.md#浏览器线程打开与关闭)。
+- 显式 backend reset 确认 stop 后清空实例内存和磁盘的打开集合并清理对应 selection。普通服务重启遵循实例保留开关。详见[浏览器打开与关闭](./focus-web-wire.zh-CN.md#浏览器线程打开与关闭)。
 - Web retirement 随旧 backend generation 退休 ordinary prompt 的有界 process-local result receipt；browser locator
   可以继续存在，但后续 GET miss 只报告结果 unavailable/unknown，不建立 durable explanation、retry、replay 或 payload
   restoration。旧 staged worker 受 exact generation fence 约束，不能作用于或结算 replacement backend

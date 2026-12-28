@@ -41,6 +41,7 @@ from bot.server_request_contract import (
 from bot.stores.interaction_lease_store import (
     InteractionLeaseStore,
 )
+from bot.stores.web_open_threads_store import WebOpenThreadsStore
 from bot.stores.web_writer_profile_store import WebWriterProfileStore
 from bot.stores.web_next_turn_settings_store import WebNextTurnSettingsStore
 from bot.stores.attachment_store import (
@@ -235,6 +236,7 @@ class WebRuntimeController:
         web_display_name: str,
         interaction_lease_store: InteractionLeaseStore,
         profile_store: WebWriterProfileStore,
+        open_threads_store: WebOpenThreadsStore,
         next_turn_settings_store: WebNextTurnSettingsStore,
         attachment_store: AttachmentStore,
         remember_direct_thread_summary: Callable[[ThreadSummary], None],
@@ -262,7 +264,7 @@ class WebRuntimeController:
             effective_settings=effective_settings,
             thread_subscribers=ports.thread_subscribers,
         )
-        self._runtime_interest = WebRuntimeInterestRegistry()
+        self._runtime_interest = WebRuntimeInterestRegistry(open_threads_store)
         self._selection = WebSelectionCoordinator(
             profile_store=profile_store,
             document_registry=document_registry,
@@ -677,6 +679,12 @@ class WebRuntimeController:
             **self._projection.coordinates(),
             "next_turn_settings": self._next_turn_settings.payload(),
         }
+
+    def open_list_settings(self, enabled: bool | None = None) -> dict[str, bool | str]:
+        self._document_registry.assert_runtime_context()
+        if enabled is not None:
+            self._runtime_interest.set_remember_open(enabled)
+        return self._runtime_interest.open_list_settings()
 
     def update_next_turn_settings(
         self,

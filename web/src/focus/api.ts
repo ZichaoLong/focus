@@ -35,6 +35,7 @@ import type {
   FocusThreadList,
   FocusThreadConversationSearchPage, SearchFilters, FocusMessageNavigationPage, FocusMessageNavigationQuery,
   FocusThreadScope,
+  FocusOpenListSettings,
   FocusThreadSnapshot,
   FocusThreadToolDetailScanPage,
   FocusToolDetailView,
@@ -83,6 +84,7 @@ import {
   decodeFocusPromptResultReceipt,
   decodeFocusThreadList,
   decodeFocusThreadConversationSearchPage, decodeMessageNavigation,
+  decodeOpenListSettings,
   decodeFocusThreadSnapshot,
   decodeFocusThreadToolDetailScanPage,
   decodeFocusTurnPage,
@@ -250,6 +252,7 @@ export interface FocusWebApiPort {
   updateProfile(changes: Partial<Pick<FocusWriterProfile,
     'selected_thread_id' | 'working_dir'
   >>, intentGeneration?: number): Promise<FocusWriterProfileResult>;
+  openListSettings?(enabled?: boolean): Promise<FocusOpenListSettings>;
   readDataRetention?(): Promise<FocusDataRetentionPolicy>;
   updateDataRetention?(changes: Partial<FocusDataRetentionPolicy>): Promise<FocusDataRetentionPolicy>;
   pruneData?(): Promise<FocusDataPruneResult>;
@@ -549,6 +552,12 @@ export class FocusWebApi implements FocusWebApiPort {
       body: changes,
       intentGeneration,
     });
+  }
+
+  openListSettings(enabled?: boolean): Promise<FocusOpenListSettings> {
+    return enabled === undefined
+      ? this.request('open_list_read', decodeOpenListSettings, 'open list settings')
+      : this.request('open_list_update', decodeOpenListSettings, 'open list settings', { body: { enabled } });
   }
 
   readDataRetention(): Promise<FocusDataRetentionPolicy> {

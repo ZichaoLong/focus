@@ -3575,6 +3575,18 @@
           "symbol": "WebGateway._handle_close_thread"
         },
         {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_open_list_settings"
+        },
+        {
+          "path": "web/src/focus/FocusSettingsDialog.vue",
+          "symbol": "loadOpenList"
+        },
+        {
+          "path": "web/src/focus/FocusApp.vue",
+          "symbol": "confirmGoalResume"
+        },
+        {
           "path": "web/src/focus/focusNavigationProfile.ts",
           "symbol": "createFocusNavigationProfile"
         }
@@ -3583,6 +3595,26 @@
         {
           "path": "bot/web_runtime/interest.py",
           "symbol": "WebRuntimeInterestRegistry"
+        },
+        {
+          "path": "bot/stores/web_open_threads_store.py",
+          "symbol": "WebOpenThreadsStore"
+        },
+        {
+          "path": "bot/web_runtime/thread_availability.py",
+          "symbol": "confirmed_unavailable_target"
+        },
+        {
+          "path": "bot/web_runtime/controller.py",
+          "symbol": "WebRuntimeController.open_list_settings"
+        },
+        {
+          "path": "web/src/focus/useFocusWebClient.ts",
+          "symbol": "useFocusWebClient"
+        },
+        {
+          "path": "web/src/focus/focusProjectionSync.ts",
+          "symbol": "createFocusProjectionSync"
         },
         {
           "path": "bot/web_runtime/thread_open_coordinator.py",
@@ -3616,6 +3648,8 @@
           "runner": "pytest",
           "targets": [
             "tests/web_runtime/test_browser_open_threads.py",
+            "tests/web_runtime/test_open_thread_restoration.py",
+            "tests/test_web_open_threads_store.py",
             "tests/test_web_thread_open_coordinator.py",
             "tests/test_web_runtime_lifecycle_coordinator.py",
             "tests/web_runtime/test_thread_fork.py"
@@ -3626,7 +3660,10 @@
           "targets": [
             "web/test/focus_client/owners/use-focus-web-client.test.ts",
             "web/test/focus_client/owners/focus-projection-sync.test.ts",
-            "web/test/focus-api.test.ts"
+            "web/test/focus-api.test.ts",
+            "web/test/focus_client/navigation-profile.test.ts",
+            "web/test/focus-reconnect-browser.test.ts",
+            "web/test/data-retention-browser.test.ts"
           ]
         }
       ],
@@ -3645,7 +3682,9 @@
         "import-cycles",
         "dependency-direction",
         "source-context",
-        "web-wire"
+        "web-wire",
+        "web-dependency-direction",
+        "web-typecheck"
       ]
     },
     "focus-web-prompt-timing": {

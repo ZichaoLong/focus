@@ -22,6 +22,8 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); await server?.close(); rmSync(cacheDir, { recursive: true, force: true }); });
 
 it.each([
+  { mode: 'closed-thread', width: 360 }, { mode: 'goal', width: 390 },
+  { mode: 'closed-thread', width: 1280 }, { mode: 'goal', width: 1280 },
   { mode: 'healthy', width: 390 }, { mode: 'silent', width: 390 },
   { mode: 'closed', width: 390 }, { mode: 'silent', width: 1280 },
   { mode: 'thread-roundtrip', width: 390 }, { mode: 'cold-document', width: 390 },
@@ -83,11 +85,19 @@ it.each([
       }
     } else if (/^\/api\/threads\/thread-[12](?:\/open)?$/.test(path)) {
       const id = path.split('/')[3]!;
+      if (mode === 'closed-thread' && !posts.some(path => path.endsWith('/open'))) {
+        profile.selected_thread_id = '';
+        profile.scope_generation = 2;
+        await route.fulfill({ status: 409, json: { error: { code: 'thread_not_open', message: 'Closed',
+          details: { thread_id: id } } } });
+        return;
+      }
       const previous = profile.selected_thread_id;
       const changed = previous !== id;
       if (changed) { profile.scope_generation++; profile.selected_thread_id = id; }
       const base = snapshot('none', id, profile.scope_generation);
       payload = { ...base, revision, thread: id === source.id ? source : other, active_turn_context: null,
+        resume_required: mode === 'goal' && !posts.some(path => path.endsWith('/open')),
         selection_scope: { ...base.selection_scope, writer_profile: profile, scope_changed: changed,
           previous_attachment_scope: changed ? 'thread:' + previous : '', previous_scope_generation: profile.scope_generation - Number(changed),
           attachment_scope_disposition: changed ? 'isolated' : 'unchanged' } };
@@ -96,6 +106,29 @@ it.each([
   });
   try {
     await page.goto(url);
+    if (mode === 'closed-thread' || mode === 'goal') {
+      const action = page.getByRole('button', { name: mode === 'goal' ? 'Confirm reconnection' : 'Reopen', exact: true });
+      await action.waitFor();
+      await page.locator('.gload').waitFor({ state: 'hidden' });
+      const bounds = await action.boundingBox();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      if (mode === 'goal') {
+        await page.locator('[data-turn-id^="turn-1:item:"]').first().waitFor({ state: 'attached' });
+        await action.click();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await action.waitFor();
+      }
+      expect(posts.filter(path => path !== '/api/client/register')).toEqual([]);
+      await action.click();
+      if (mode === 'goal') await page.getByRole('dialog').getByRole('button', { name: 'Confirm reconnection' }).click();
+      await action.waitFor({ state: 'hidden' });
+      await page.locator('[data-turn-id^="turn-1:item:"]').first().waitFor({ state: 'attached' });
+      await page.locator('#composer-input:visible').fill('Still editable');
+      expect(posts.filter(path => path !== '/api/client/register')).toEqual(['/api/threads/thread-1/open']);
+      expect(errors).toEqual([]);
+      return;
+    }
     // An absent pre-mount overlay also matches "hidden". Start editing only
     // after the selected transcript exists and the input receives real clicks.
     await page.locator('[data-turn-id="turn-1:item:item-20:0"]').waitFor({ state: 'attached' });

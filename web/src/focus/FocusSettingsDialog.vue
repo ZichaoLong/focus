@@ -21,6 +21,7 @@ import { copyTextToClipboard } from '../lib/clipboard';
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type {
+  FocusOpenListSettings,
   FocusBackendResetPreview,
   FocusBackendResetResult,
   FocusRuntimeIdentity,
@@ -32,6 +33,8 @@ import type {
 const localDelivery = import.meta.env.VITE_FOCUS_LOCAL_DELIVERY === '1';
 const props = defineProps<{
   open: boolean;
+  showArchived?: boolean;
+  openListSettings?: (enabled?: boolean) => Promise<FocusOpenListSettings>;
   dataRetention?: DataRetentionOwner;
   colorScheme: ColorScheme;
   turnWindowLimit: number;
@@ -96,6 +99,22 @@ const themeOptions = [
   { value: 'dark', label: 'Dark' },
 ];
 const section = ref<'preferences' | 'archived' | 'updates' | 'danger'>('preferences');
+const openList = ref<FocusOpenListSettings | null>(null);
+const openListBusy = ref(false);
+const openListError = ref(false);
+async function loadOpenList(enabled?: boolean): Promise<void> {
+  if (openListBusy.value || !props.openListSettings) return;
+  openListBusy.value = true;
+  openListError.value = false;
+  try {
+    openList.value = await props.openListSettings(enabled);
+  } catch {
+    // A lost write response cannot establish the instance preference.
+    openList.value = null;
+    openListError.value = true;
+  } finally { openListBusy.value = false; }
+}
+
 const bookmarkLimit = ref(readingLimit());
 function changeBookmarkLimit(value: string): void {
   setReadingLimit(Number(value));
@@ -109,7 +128,11 @@ watch(() => props.updateStatus?.operation_id, () => { copyResult.value = 'idle';
 watch(
   () => props.open,
   (open, wasOpen) => {
-    if (open && !wasOpen) void props.dataRetention?.refresh();
+    if (open && !wasOpen) {
+      if (props.showArchived) section.value = 'archived';
+      void props.dataRetention?.refresh();
+      void loadOpenList();
+    }
     if (open && !wasOpen && section.value === 'archived') {
       emit('refreshArchived');
     } else if (open && !wasOpen && section.value === 'danger') {
@@ -293,6 +316,30 @@ function setComposerSendShortcut(value: string): void {
           <Select id="bookmark-limit" class="settings-select" size="sm"
             :model-value="String(bookmarkLimit)" @update:model-value="changeBookmarkLimit">
             <option v-for="limit in THREAD_READING_LIMITS" :key="limit" :value="String(limit)">{{ limit }}</option>
+          </Select>
+        </section>
+        <section v-if="openListSettings" class="settings-row">
+          <div>
+            <label for="remember-open-threads" class="settings-label">{{ t('focus.rememberOpen') }}</label>
+            <div class="settings-description">{{ t('focus.rememberOpenHelp') }}</div>
+            <div v-if="openListError" role="alert" class="settings-description">{{ t('focus.rememberOpenFailed') }}</div>
+            <div v-else-if="openList && openList.warning !== 'none'" role="alert" class="settings-description">
+              {{ t('focus.openList_' + openList.warning) }}
+            </div>
+          </div>
+          <Button v-if="openListError" size="sm" variant="secondary" @click="loadOpenList()">{{ t('focus.retry') }}</Button>
+          <Select
+            v-else
+            id="remember-open-threads"
+            class="settings-select"
+            size="sm"
+            :disabled="openListBusy || !openList || openList.warning === 'unavailable'"
+            :model-value="openList ? String(openList.enabled) : ''"
+            @update:model-value="loadOpenList($event === 'true')"
+          >
+            <option v-if="!openList" value="" disabled>…</option>
+            <option value="true">{{ t('focus.activityFaviconEnabledOption') }}</option>
+            <option value="false">{{ t('focus.activityFaviconDisabledOption') }}</option>
           </Select>
         </section>
         <section class="settings-row">

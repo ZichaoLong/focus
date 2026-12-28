@@ -11,6 +11,7 @@ type FocusClient = ReturnType<typeof useFocusWebClient>;
 
 const props = defineProps<{
   open: boolean;
+  showArchived?: boolean;
   client: FocusClient;
   colorScheme: ColorScheme;
   activityFaviconEnabled: boolean;
@@ -61,6 +62,8 @@ async function checkUpdate(target: FocusUpdateTarget, commit: string, force = fa
 <template>
   <FocusSettingsDialog
     :open="props.open"
+    :show-archived="props.showArchived"
+    :open-list-settings="props.client.api.openListSettings?.bind(props.client.api)"
     :data-retention="props.client.dataRetention"
     :color-scheme="props.colorScheme"
     :turn-window-limit="props.client.turnWindowLimit.value"

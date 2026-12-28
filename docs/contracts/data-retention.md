@@ -55,6 +55,7 @@ selected record period; `logs prune` uses it by default. Explicit `--keep-days` 
 | Group message logs | No age cleanup | Record period from message `created_at`; active groups and activation/boundaries protected |
 | Terminal reply details | No age cleanup | Record period from `recorded_at` |
 | Image delivery details | No age cleanup | Record period from `delivered_at`; generated source image remains |
+| Instance open thread IDs | Process-local | Governed by [open-list settings](focus-web-wire.md#browser-thread-open-and-close), independent of age limits and routine cleanup |
 | Server browser navigation profiles | No age cleanup | Record period from `updated_at`; live documents renewed |
 | Retired browser input recall cache | Per-entry save time plus record period | Remove the cache and its timestamp metadata on the first browser cleanup; conversation Prompt history is unaffected |
 | Browser drafts | Removed on send/clear | Record period from save/edit activity; mounted drafts protected |

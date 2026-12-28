@@ -302,6 +302,7 @@ export function createFocusMutationActions(
     // and navigation repair still fence writes through scopeReady below.
     return options.connection.value === 'connected'
       && navigation.scopeReady.value
+      && !projection.snapshot.value?.resume_required
       && (
         navigation.activeThreadId.value !== ''
         || !unknownThreadCreateDraftExists.value
@@ -319,6 +320,7 @@ export function createFocusMutationActions(
   const canInterrupt = computed(() => (
     options.connection.value === 'connected'
     && navigation.scopeReady.value
+    && !projection.snapshot.value?.resume_required
     && !!navigation.activeThreadId.value
   ));
 

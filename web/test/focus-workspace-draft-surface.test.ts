@@ -54,7 +54,7 @@ describe('Focus targetless workspace draft surface', () => {
     expect(app.match(/<ConversationPane\b/gu)).toHaveLength(1);
     expect(app).toContain(':narrow-viewport="isNarrowViewport"');
     expect(app).toContain(':session-id="client.activeThreadId.value"');
-    expect(app).toContain(':composer-ready="client.scopeReady.value"');
+    expect(app).toContain(':composer-ready="client.scopeReady.value && !client.snapshot.value?.resume_required"');
     expect(app).toContain(':status="client.status.value"');
     expect(app).toContain(
       ':draft-create-outcome-unknown="client.unknownThreadCreateDraftExists.value"',

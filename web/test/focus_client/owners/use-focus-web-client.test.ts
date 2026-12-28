@@ -223,6 +223,7 @@ function snapshot(revision: number, title: string): FocusThreadSnapshot {
     token_usage: null,
     token_usage_available: false,
     mutation_unknown: null,
+    resume_required: false,
     selection_scope: {
       writer_profile: meta(revision).writer_profile,
       scope_changed: false,

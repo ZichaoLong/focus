@@ -116,6 +116,7 @@ export function snapshot(
     token_usage: null,
     token_usage_available: false,
     mutation_unknown: null,
+    resume_required: false,
     selection_scope: {
       writer_profile: {
         selected_thread_id: selectedThreadId,

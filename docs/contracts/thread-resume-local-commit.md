@@ -84,6 +84,11 @@ the observer card is likewise post-commit presentation, but the exact anchor is
 not presentation: Focus must not report an attached observer after a missing or
 failed anchor commit.
 
+Restoring the [instance open list](focus-web-wire.md#browser-thread-open-and-close) never calls resume.
+A GET reads only history when a new subscription could continue a goal or goal state is unverified.
+Confirmed resumes commit local facts under the connection generation lock. Membership is saved after
+the lock is released. File errors preserve acknowledged effects without compensation or upstream retry.
+
 A Web cold open may wrap this resume transaction in a staged read, but it does
 not move the commit point above. The outer operation first freezes the exact
 document, thread, read observation, and backend generation on RuntimeLoop, then

@@ -62,6 +62,7 @@ def compose_web_gateway(
             step_archived_batch=lambda client_id, **kwargs: runtime_call(
                 web_runtime.step_archived_batch, client_id, **kwargs,
             ),
+            open_list_settings=lambda enabled: runtime_call(web_runtime.open_list_settings, enabled),
             data_retention_read=lambda: ingress().run_external_transaction(data_retention().policy),
             data_retention_update=lambda changes: ingress().run_external_transaction(data_retention().update, changes),
             data_prune=lambda: ingress().run_external_transaction(data_retention().prune),

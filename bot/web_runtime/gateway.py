@@ -198,6 +198,7 @@ class WebGatewayPorts:
     client_disconnected: Callable[[str], None]
     # The update owner is optional for legacy embedders/tests that construct a
     # Gateway without the managed installer surface.
+    open_list_settings: Callable[[bool | None], dict[str, bool | str]] | None = None
     data_retention_read: Callable[[], dict[str, Any]] | None = None
     data_retention_update: Callable[..., dict[str, Any]] | None = None
     data_prune: Callable[[], dict[str, Any]] | None = None
@@ -925,6 +926,27 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
                 ),
             )
         )
+
+    async def _handle_open_list_settings(self, request: web.Request) -> web.Response:
+        client_id = self._required_client_id(request)
+        callback = self._ports.open_list_settings
+        if callback is None:
+            raise WebRuntimeError("Open list unavailable.", code="open_list_unavailable", status=503)
+        enabled = None
+        if request.method == "POST":
+            body = await request_decoder.decode_json_object(request)
+            if set(body) != {"enabled"} or type(body["enabled"]) is not bool:
+                raise WebRuntimeError("Expected boolean enabled.", code="invalid_open_list_settings")
+            enabled = body["enabled"]
+        try:
+            result = await self._document_request_to_thread(
+                callback, request, client_id, enabled, pass_client_id=False,
+            )
+        except OSError as exc:
+            raise WebRuntimeError(
+                "Could not save open list.", code="open_list_unavailable", status=503,
+            ) from exc
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     async def _handle_next_turn_settings_read(
         self,

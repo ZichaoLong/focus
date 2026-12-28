@@ -7,8 +7,15 @@ defined in docs/contracts/focus-web-wire.zh-CN.md, browser open and close.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Literal
+
+from bot.stores.web_open_threads_store import WebOpenThreadsStore
+
+logger = logging.getLogger(__name__)
 
 
 WebRuntimeInterestOutcome = Literal["confirmed", "unknown"]
@@ -68,13 +75,27 @@ class _WebRuntimeInterest:
     outcome: WebRuntimeInterestOutcome = "confirmed"
     revision: int = 0
     unsubscribe_outcome_unknown: bool = False
-    browser_open: bool = False
 
 
 class WebRuntimeInterestRegistry:
     """Own rebuildable Web interest in app-server thread subscriptions."""
 
-    def __init__(self) -> None:
+    def __init__(self, store: WebOpenThreadsStore | None = None) -> None:
+        # Membership alone never acquires a runtime holder or confirms a subscription.
+        self._store = store
+        self._opened: set[str] = set()
+        self._save_deferred = False
+        self._remember = True
+        self._storage_warning = ""
+        self._dirty = False
+        if store is not None:
+            try:
+                self._remember, self._opened, damaged = store.load()
+                if damaged:
+                    self._storage_warning = "recovered"
+            except OSError:
+                self._storage_warning = "unavailable"
+                logger.exception("Cannot read Web open list. Leaving its file untouched.")
         self._backend_epoch = 1
         self._next_revision = 0
         self._by_thread: dict[str, _WebRuntimeInterest] = {}
@@ -82,16 +103,64 @@ class WebRuntimeInterestRegistry:
         # cannot recreate intent after the interest record has been forgotten.
         self._browser_close_versions: dict[str, int] = {}
 
+    def open_list_settings(self) -> dict[str, bool | str]:
+        return {"enabled": self._remember, "warning": "unsaved" if self._dirty else self._storage_warning or "none"}
+
+    def set_remember_open(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise ValueError("Expected boolean Web open-list preference")
+        if self._storage_warning == "unavailable":
+            raise OSError("Web open list is unreadable")
+        if self._store is not None:
+            self._store.save(enabled, self._opened)
+        self._remember = enabled
+        self._storage_warning = ""
+        self._dirty = False
+
+    def flush_open_list(self) -> None:
+        """Run on RuntimeLoop, outside the backend generation lock.
+
+        Never turn an acknowledged upstream create/resume into a failed effect.
+        Failed writes stay visible and are retried on change or shutdown.
+        """
+        if self._dirty and not self._save_deferred and self._store is not None:
+            try:
+                self._store.save(True, self._opened)
+            except OSError:
+                logger.exception("Could not save Web open list")
+            else:
+                self._dirty = False
+
+    @contextmanager
+    def defer_open_list_save(self) -> Iterator[None]:
+        """Coalesce local changes until after the generation lock is released."""
+        previous = self._save_deferred
+        self._save_deferred = True
+        try:
+            yield
+        finally:
+            self._save_deferred = previous
+            self.flush_open_list()
+
+    def _open_list_changed(self) -> None:
+        self._dirty = self._store is not None and self._remember and self._storage_warning != "unavailable"
+
     def browser_close_version(self, thread_id: str) -> int:
         return self._browser_close_versions.get(self._thread_id(thread_id), 0)
 
-    def open_in_browser(self, thread_id: str, *, expected_close_version: int) -> bool:
+    def open_in_browser(
+        self, thread_id: str, *, expected_close_version: int,
+    ) -> bool:
         normalized = self._thread_id(thread_id)
         if self.browser_close_version(normalized) != expected_close_version:
             return False
-        record = self._by_thread.setdefault(normalized, _WebRuntimeInterest())
-        record.browser_open = True
-        self._touch(record)
+        if normalized not in self._opened:
+            self._opened.add(normalized)
+            self._open_list_changed()
+            record = self._by_thread.get(normalized)
+            if record is not None:
+                self._touch(record)
+        self.flush_open_list()
         return True
 
     def close_in_browser(self, thread_id: str) -> None:
@@ -99,15 +168,24 @@ class WebRuntimeInterestRegistry:
         self._browser_close_versions[normalized] = self.browser_close_version(normalized) + 1
         record = self._by_thread.get(normalized)
         if record is not None:
-            record.browser_open = False
             self._touch(record)
+        if normalized in self._opened:
+            self._opened.remove(normalized)
+            self._open_list_changed()
+            self.flush_open_list()
 
     def is_browser_open(self, thread_id: str) -> bool:
-        record = self._by_thread.get(self._thread_id(thread_id))
-        return bool(record is not None and record.browser_open)
+        return self._thread_id(thread_id) in self._opened
 
     def browser_open_thread_ids(self) -> tuple[str, ...]:
-        return tuple(sorted(key for key, record in self._by_thread.items() if record.browser_open))
+        return tuple(sorted(self._opened))
+
+    def reset_browser_open(self) -> None:
+        """Confirmed backend reset explicitly discards saved membership."""
+        self._by_thread.clear()
+        self._opened.clear()
+        self._open_list_changed()
+        self.flush_open_list()
 
     @property
     def backend_epoch(self) -> int:
@@ -328,7 +406,11 @@ class WebRuntimeInterestRegistry:
         return self._backend_epoch
 
     def clear(self) -> None:
+        """Ordinary shutdown drops only this process's copy."""
+        self.flush_open_list()
         self._by_thread.clear()
+        self._opened.clear()
+        self._dirty = False
 
     def snapshot(self, thread_id: str) -> WebRuntimeInterestSnapshot | None:
         normalized_thread_id = self._thread_id(thread_id)
@@ -343,7 +425,7 @@ class WebRuntimeInterestRegistry:
             outcome=record.outcome,
             revision=record.revision,
             unsubscribe_outcome_unknown=record.unsubscribe_outcome_unknown,
-            browser_open=record.browser_open,
+            browser_open=self.is_browser_open(thread_id),
         )
 
     def _touch(self, record: _WebRuntimeInterest) -> None:

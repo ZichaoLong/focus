@@ -21,7 +21,8 @@ const props = defineProps<{
   projectionStale: boolean;
   projectionReloading: boolean;
   backendResetOutcomeUnknown: boolean;
-  error: { message: string; diagnostic: string };
+  resumeRequired?: boolean;
+  error: { message: string; diagnostic: string; threadId?: string; threadAction?: 'reopen' | 'archive' | 'retry' };
   promptResultNotices: readonly PromptResultNotice[];
   forkNote?: FocusForkResult | null;
   historyEditPrompt?: FocusHistoryEditPrompt | null;
@@ -37,6 +38,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   reload: [];
   reloadProjection: [];
+  reopen: [threadId: string];
+  viewArchived: [];
+  retryRead: [];
+  resumeGoal: [];
   dismissPromptResultNotice: [mutationId: string];
   dismissForkNote: [threadId: string];
   restoreHistoryEditPrompt: [];
@@ -69,6 +74,7 @@ function lifecycleStateLabel(state: FocusLifecycleTargetState): string {
     v-if="documentReloadRequired
       || projectionStale
       || backendResetOutcomeUnknown
+      || resumeRequired
       || error.message
       || forkNote
       || historyEditPrompt
@@ -249,10 +255,29 @@ function lifecycleStateLabel(state: FocusLifecycleTargetState): string {
       @dismiss="emit('dismissPromptResultNotice', $event)"
     />
 
-    <Banner v-if="error.message" variant="danger">
+    <Banner v-if="resumeRequired" variant="warning">
+      <span class="primary-notice-with-actions">
+        <span>{{ t('focus.passiveGoal') }}</span>
+        <Button size="sm" variant="secondary" :disabled="connection !== 'connected'" @click="emit('resumeGoal')">
+          {{ t('focus.confirmGoalResume') }}
+        </Button>
+      </span>
+    </Banner>
+
+    <Banner v-if="error.message" :variant="error.threadAction ? 'warning' : 'danger'">
       <div class="primary-runtime-error">
         <span>{{ error.message }}</span>
-        <Button size="sm" variant="secondary" @click="emit('reloadProjection')">{{ t('focus.reloadProjection') }}</Button>
+        <Button
+          v-if="error.threadAction === 'reopen' && error.threadId"
+          size="sm" variant="secondary" @click="emit('reopen', error.threadId)"
+        >{{ t('focus.reopenThread') }}</Button>
+        <Button v-else-if="error.threadAction === 'archive'" size="sm" variant="secondary" @click="emit('viewArchived')">
+          {{ t('focus.viewArchived') }}
+        </Button>
+        <Button v-else-if="error.threadAction === 'retry'" size="sm" variant="secondary" @click="emit('retryRead')">
+          {{ t('focus.retry') }}
+        </Button>
+        <Button v-else size="sm" variant="secondary" @click="emit('reloadProjection')">{{ t('focus.reloadProjection') }}</Button>
         <FocusPromptDiagnostic
           v-if="error.diagnostic"
           :key="error.diagnostic"

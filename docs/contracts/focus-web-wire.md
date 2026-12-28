@@ -232,8 +232,9 @@ guards and may not retain parallel key or enum inventories.
 - v43 adds compact mobile reading pages for the selected thread, an opt-in registration scope header, and the `session_revoked` reason on explicit revocation. [Mobile record contract](./focus-mobile.md#on-device-offline-records)
 - v44 adds the read-only `POST /api/mobile/record-status` for scope-bound metadata checks of local thread ids in the cleanup view. This request does not renew the session.
 - v45 adds session-bound print snapshots, expiring PDF jobs and file delivery. The existing export endpoint authorizes the source.
-- v47 adds message navigation, nearby Prompts and type/time search. Deploy the service and browser assets together.
 - v46 adds preparation and single-step execution for archived thread batches. Deploy the service and browser assets together.
+- v47 adds message navigation, nearby Prompts and type/time search. Deploy the service and browser assets together.
+- v48 adds instance open-list settings and the required boolean `resume_required` on thread snapshots. Deploy the service and browser assets together.
 
 ## 4. Endpoint and Event Admission
 
@@ -893,13 +894,39 @@ and selection restoration only read already-open threads. A closed target return
 and clears unrestorable old selection. Search, history, export, and creation by other surfaces do
 not add browser-open intent.
 
-`WebRuntimeInterestRegistry` owns process-local `browser_open` and close versions on RuntimeLoop,
-independently of document desired edges. Open intent retains the canonical subscription across
-navigation, page exit, and turn completion. Browsers on the same instance share it; other instances
-are independent. There is no new persistent record or batch recovery: service restart and confirmed
-backend reset clear the set, and old profiles/URLs do not automatically resume threads. Ordinary
-backend disconnect invalidates subscription facts; rereading an open thread uses existing resume
-admission, without batch background resumes.
+Each instance uses `WebRuntimeInterestRegistry` for membership, process-local close versions and
+subscription evidence. `WebOpenThreadsStore` atomically replaces `web_open_threads.json` in the
+instance data directory on membership changes. It contains only `version=1`, `enabled` and the unique
+thread IDs in `threads`. Membership has no age or count limit. Web and Mobile share the instance list.
+Individual selections, bookmarks, modes and drafts keep their existing scopes and retention policies.
+Normal service shutdown, upgrades, machine restarts and backend disconnects preserve membership.
+An explicit backend reset clears membership and matching selections after confirmed stop. The first
+upgrade has no previous list to import. Old profiles and URLs cannot reconstruct that list.
+
+Settings → Runtime → Keep open threads after restart defaults to on. The current document reads
+`GET /api/settings/open-threads` and sends only the boolean `enabled` to `POST /api/settings/open-threads`.
+Only POST counts as session activity. Both return uncached `{enabled, warning}`. Disabling saves an
+empty array while keeping current membership and subscriptions intact. Re-enabling saves the current
+set immediately. A failed preference change returns an error and allows a reread. The warning is
+`none`, `recovered` for a damaged file set aside, `unavailable` for an unreadable or newer file left
+untouched, or `unsaved` for a failed membership write. Failed writes are logged and retried on change
+or shutdown. Acknowledged upstream effects remain committed.
+
+Startup reads only local membership. It acquires no runtime interest, lease, writer or subscription.
+Directory reads use `include_turns=false` for rows outside the recent page. Missing pages, timeouts,
+another instance's residency or failed verification preserve membership. Only confirmed archive,
+deletion or absence of that exact thread retires a row. A cold directory must still match its original
+document, backend generation and revision. Recovery offers explicit reopen for closed threads, an
+archive entry for archived threads, an explanation for missing threads and read-only retry for outages.
+
+Clients reuse current subscriptions and acquire missing ones on demand. One resume claim per thread
+admits the effect. A competing GET waits and retries only a bounded number of times on
+`runtime_resume_in_progress` while the target remains current. Switching threads, leaving the page,
+quitting the app and turn completion retain established subscriptions. Disconnect invalidates subscription
+evidence. With no current subscription and a potentially resumable or unverified goal, GET reads only
+bounded history and sets `thread_snapshot.resume_required=true`. Send and interrupt are disabled.
+Confirmation issues an explicit open subject to existing writer admission. Recovery never replays prompts,
+approvals or tasks.
 
 Close requires a live document, authoritative inactive state, and no pending interaction, uncertain
 runtime/control effect, or unreconciled prompt receipt. It removes instance browser intent, clears

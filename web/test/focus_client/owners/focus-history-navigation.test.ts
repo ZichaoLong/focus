@@ -54,6 +54,7 @@ function snapshot(turns: ChatTurn[], cursor = 'older-1'): FocusThreadSnapshot {
     pending_requests: [], tasks: [], older_turn_cursor: cursor,
     has_more_turns: Boolean(cursor), goal: null, token_usage: null,
     token_usage_available: false, mutation_unknown: null,
+    resume_required: false,
     selection_scope: {
       writer_profile: {
         selected_thread_id: 'thread-1', working_dir: '/work', scope_generation: 1,

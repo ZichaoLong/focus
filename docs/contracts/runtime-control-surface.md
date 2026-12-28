@@ -73,7 +73,7 @@ process evidence that Focus successfully installed a selection. Older-history
 admission therefore requires both facts to name the requested target; the
 materialized value cannot authorize a target which the durable profile does
 not select. `WebRuntimeInterestRegistry` alone owns instance browser-open intent, close versions, desired-client edges, and
-subscription outcome; neither selection fact is a substitute for it.
+subscription outcome; neither selection fact is a substitute for it. Membership and its retention preference persist by default. Restoring membership alone acquires no subscription, runtime lease or writer.
 
 When upstream authority makes a selected target unusable, or a user closes a browser thread in this instance, Focus compares and
 clears only an exact durable match. That store transaction changes selection
@@ -201,7 +201,7 @@ When an instance resets its backend:
 - exact process-local request/effect records tied to the old backend generation
   are retired with that generation; there is no durable retained-operation,
   server-request settlement, or interaction-lineage fence to carry forward
-- Confirmed stop clears the instance browser-open set and its selections, without automatically resuming the list. See [browser open and close](./focus-web-wire.md#browser-thread-open-and-close).
+- Confirmed stop during an explicit backend reset clears live and saved membership and matching selections. Ordinary service restarts honor the instance preference. See [browser open and close](./focus-web-wire.md#browser-thread-open-and-close).
 - Web retirement removes the bounded process-local ordinary-prompt result
   receipts with the old backend generation. A browser locator may survive, but
   its later GET miss reports only unavailable/unknown outcome and establishes no

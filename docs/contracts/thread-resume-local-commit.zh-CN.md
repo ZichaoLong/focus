@@ -67,6 +67,9 @@ cache、history、title、goal、card 与 projection refresh 都是后续结果�
 提交的 resume。active observer 的开卡同样是 post-commit presentation；但 exact anchor 不是
 presentation，不能在 anchor 缺失或 prime 失败时仍把 binding 宣告为 attached。
 
+[实例打开列表](focus-web-wire.zh-CN.md#浏览器线程打开与关闭)恢复时不调用 resume。实际 GET 在可能续跑目标或无法确认目标状态时只读历史。
+已确认的 resume 先在连接代际保护内提交本地事实，释放该锁后再落盘打开集合。文件写入失败保留已确认的提交，不触发补偿或重试上游。
+
 Web cold open 可以在这笔 resume 事务外再套一层 staged read，但不能改变上述提交点。外层先在
 RuntimeLoop 冻结 exact document、thread、read observation 与 backend generation，在 loop 外读取
 metadata/goal；随后回到 RuntimeLoop 选择 passive read 或准备一笔 exact resume，再在 loop 外执行

@@ -20,6 +20,7 @@ from bot.stores.web_next_turn_settings_store import (
     WebNextTurnSettings,
     WebNextTurnSettingsStore,
 )
+from bot.stores.web_open_threads_store import WebOpenThreadsStore
 from bot.stores.web_writer_profile_store import WebWriterProfileStore
 from bot.thread_runtime_authority import ThreadRuntimeAuthority
 from bot.web_runtime.document_registry import WebDocumentRegistry
@@ -45,10 +46,14 @@ class WebRuntimeControllerHarness(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
+        self.start_runtime()
+
+    def start_runtime(self) -> None:
+        """Build a fresh service over this test's existing instance directory."""
         self.store = InteractionLeaseStore(pathlib.Path(self.temp_dir.name))
         self.fake = _FakeRuntime()
         self.workspace = pathlib.Path(self.temp_dir.name) / "workspace"
-        self.workspace.mkdir()
+        self.workspace.mkdir(exist_ok=True)
         self.fake.cwd = str(self.workspace)
         self.projection = FocusWebProjection()
         self.events: list[dict] = []
@@ -58,6 +63,7 @@ class WebRuntimeControllerHarness(unittest.TestCase):
             ttl_seconds=300,
         )
         self.profile_store = WebWriterProfileStore(pathlib.Path(self.temp_dir.name))
+        self.open_threads_store = WebOpenThreadsStore(pathlib.Path(self.temp_dir.name))
         self.next_turn_settings_store = WebNextTurnSettingsStore(
             pathlib.Path(self.temp_dir.name),
             initial=WebNextTurnSettings(
@@ -161,6 +167,7 @@ class WebRuntimeControllerHarness(unittest.TestCase):
             web_display_name="Focus Web",
             interaction_lease_store=self.store,
             profile_store=self.profile_store,
+            open_threads_store=self.open_threads_store,
             next_turn_settings_store=self.next_turn_settings_store,
             attachment_store=self.attachment_store,
             remember_direct_thread_summary=self.remember_direct_thread_summary,

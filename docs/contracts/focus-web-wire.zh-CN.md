@@ -172,8 +172,9 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 - v43 增加按已选线程读取紧凑离线文字页的 GET、按需返回的注册范围响应头，以及显式撤销会话时的 `session_revoked` 原因。读取和查找沿用现有 document 屏障。[移动端记录合同](./focus-mobile.zh-CN.md#本机离线记录)
 - v44 增加清理页的只读 `POST /api/mobile/record-status`，核对当前 document 与离线副本的授权范围，按本机线程 ID 批量返回元数据状态。该请求不续期会话。
 - v45 增加会话内打印快照、限时 PDF 任务与文件下载，正文由原有导出接口授权。
-- v47 增加消息定位、附近 Prompt 和按类型与时间搜索。服务与浏览器资源须同版本部署。
 - v46 增加已归档线程的批量准备和逐项执行接口。服务与浏览器资源须同版本部署。
+- v47 增加消息定位、附近 Prompt 和按类型与时间搜索。服务与浏览器资源须同版本部署。
+- v48 新增实例打开列表的保留设置与线程快照布尔字段 `resume_required`。服务与浏览器资源须同版本部署。
 
 ## 4. Endpoint 与 event admission
 
@@ -581,11 +582,30 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 只能读取已打开线程，已关闭时返回 `thread_not_open` 并清除不可恢复的旧 selection。
 搜索、历史读取、导出和其他入口创建的线程不会自行加入集合。
 
-`WebRuntimeInterestRegistry` 在 RuntimeLoop 中持有进程内 `browser_open` 与关闭版本，独立于
-各 document 的 desired edge。打开后持续保留 canonical subscription；切换、关闭网页与工作完成
-均不撤销意图。所有访问同一实例的浏览器共享此集合；不同实例各自独立。没有新增持久记录或
-批量恢复机制：服务重启与确认成功的 backend reset 清空集合，旧 profile/URL 不自动 resume。
-普通 backend 断连使订阅事实失效；重新读取已打开线程沿既有准入恢复，不批量后台 resume。
+每个实例由 `WebRuntimeInterestRegistry` 管理打开集合、进程内关闭版本与订阅证据。
+`WebOpenThreadsStore` 在实例数据目录的 `web_open_threads.json` 仅保存格式版本 `version=1`、
+开关 `enabled` 和去重的打开线程 ID 数组 `threads`。成员变更时原子替换文件。没有按数量或时间的淘汰。
+同实例的 Web 和 Mobile 客户端共享列表，各自的选择、阅读位置、模式和草稿沿用原有作用域与清理策略。
+普通停服、升级、系统重启和后端断连都保留列表。用户明确发起后端重置且确认旧后端已停止时，
+清空本实例的打开集合和匹配的选择。旧版本首次升级没有列表可迁移，不从旧 profile 或 URL 猜测成员。
+
+设置 → 运行时的“重启后保留已打开的线程”默认开启。当前 document 使用
+`GET /api/settings/open-threads` 读取，使用 `POST /api/settings/open-threads` 提交唯一布尔字段
+`enabled`。仅 POST 计入会话活动。两者返回 `{enabled, warning}`，不缓存。关闭时保存关闭偏好与空数组，
+当前列表和订阅保持原状。再次开启会立即保存当前集合。更新失败返回错误并允许重读。
+`warning` 为 `none`、`recovered`（损坏文件已另存）、`unavailable`（不可读或未知版本，保留原文件）
+或 `unsaved`（成员变更写入失败）。保存失败会记录日志并在后续变更或停服时重试，不回滚已确认的上游操作。
+
+启动仅读取本地集合，不创建 runtime interest、租约或 writer，不批量调用 `thread/resume`。
+目录用 `include_turns=false` 补齐超出最近列表的行。单纯缺页、读取超时、跨实例占用及无法验证时保留成员。
+仅针对确切线程的归档、删除或不存在证据清除对应记录。冷目录的清理须通过原 document、连接代际及目录版本复核。
+旧链接和恢复 GET 遇到关闭、已归档、已删除或暂时不可用时分别提供重新打开、查看归档、说明或只读重试。
+
+客户端实际读取已打开线程时复用当前订阅，缺少订阅时按既有准入按需恢复。同线程并发恢复只准入一次，
+竞争者仅对明确的 `runtime_resume_in_progress` 有限等待后重读，切换目标即停止。切换、关闭网页、退出 App
+或完成一轮对话都保留已建立的订阅。后端断连只使订阅证据失效。GET 遇到可能续跑或状态无法确认的目标且
+缺少当前订阅时只读取有界历史，`thread_snapshot.resume_required=true`，禁止直接发送和中断。
+用户确认恢复实时连接后才发显式 open，仍需通过既有 writer 准入。恢复流程不重放 prompt、审批或其他任务。
 
 `POST /api/threads/{thread_id}/close` 要求 live document、权威 inactive 状态，且没有待处理交互、
 未确认 runtime/control effect 或未结算 prompt receipt。关闭撤销实例浏览器意图，并清除所有

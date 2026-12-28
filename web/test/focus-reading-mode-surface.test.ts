@@ -61,7 +61,7 @@ describe('Focus page-level reading mode surface', () => {
     expect(app).toMatch(/<NarrowTopBar\s+v-else\s+v-show="!readingMode && !mobileEditorExpanded"/u);
     expect(between(app, '<NarrowTopBar', '</NarrowTopBar>'))
       .toContain('class="runtime-details-narrow-trigger"');
-    expect(app).toMatch(/<FocusPrimaryNotices\s+v-if="!readingMode"/u);
+    expect(app).toContain('v-if="!readingMode || client.errorPresentation.value.threadId || client.snapshot.value?.resume_required"');
     expect(app).toContain('<FocusTransientNotice ref="transientNotice" :reading-mode="readingMode" />');
 
     expect(pane).toContain("<section class=\"con\" :class=\"{ 'narrow-viewport': narrowViewport, 'reading-mode': readingMode,");
@@ -126,7 +126,7 @@ describe('Focus page-level reading mode surface', () => {
 
     const switcher = between(app, '<NarrowSwitcherSheet', '</NarrowSwitcherSheet>');
     expect(switcher).toContain('v-if="isNarrowViewport || readingMode"');
-    expect(switcher).toContain('@select="client.selectThread($event)"');
+    expect(switcher).toContain('@select="selectFromDirectory($event)"');
     expect(switcher).toContain(':allow-create="!readingMode"');
     expect(switcher).toContain(':allow-session-actions="!readingMode"');
 

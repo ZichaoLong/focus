@@ -66,7 +66,7 @@ class WebGatewayTests(WebGatewayHarness):
 
         self.assertEqual(
             source.count("self._document_request_to_thread("),
-            28,
+            29,
         )
         self.assertEqual(
             source.count("self._staged_document_request_to_thread("),
@@ -75,6 +75,32 @@ class WebGatewayTests(WebGatewayHarness):
         self.assertNotIn("self._client_to_thread(", source)
         self.assertIn("self._required_client_id(request)", helper)
         self.assertIn("self._required_client_id(request)", staged_helper)
+
+    async def test_open_list_settings_are_shared_document_bound_and_strict(self):
+        await self._authenticate()
+        document = await self._register_document(resume_client_id="tab-list", incarnation_id="list-document")
+        headers = self._client_headers(document)
+        calls = []
+
+        def settings(enabled):
+            calls.append(enabled)
+            return {"enabled": enabled is not False, "warning": "none"}
+
+        self.gateway._ports.open_list_settings = settings
+        url = f"{self.endpoint}/api/settings/open-threads"
+        async with self.session.get(url, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            self.assertTrue((await response.json())["enabled"])
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+        for invalid in ({}, {"enabled": "true"}, {"enabled": 1}, {"enabled": True, "threads": []}):
+            async with self.session.post(url, json=invalid, headers=headers) as response:
+                self.assertEqual(response.status, 400)
+        async with self.session.post(url, json={"enabled": False}) as response:
+            self.assertGreaterEqual(response.status, 400)
+        async with self.session.post(url, json={"enabled": False}, headers=headers) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(await response.json(), {"enabled": False, "warning": "none"})
+        self.assertEqual(calls, [None, False])
 
     async def test_open_and_passive_read_dispatch_distinct_intent(self):
         await self._authenticate()

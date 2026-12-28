@@ -130,7 +130,7 @@ class _FakeRuntime:
             raise self.resume_error
         return ThreadResumePage(
             snapshot=ThreadSnapshot(
-                summary=self.summary(),
+                summary=self.summary_for(thread_id),
                 turns=[],
                 effective_model=self.effective_model,
                 effective_reasoning_effort="high",

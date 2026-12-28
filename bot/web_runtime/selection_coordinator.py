@@ -338,6 +338,8 @@ class WebSelectionCoordinator:
         self,
         thread_id: str,
         receipts: tuple[WebWriterSelectionClearReceipt, ...],
+        *,
+        keep_open: bool = False,
     ) -> WebSelectionConvergence:
         normalized_thread_id = self._thread_id(thread_id)
         self._document_registry.forget_materialized_thread_for_all(
@@ -353,7 +355,8 @@ class WebSelectionCoordinator:
         target_interest = self._runtime_interest.snapshot(normalized_thread_id)
         if target_interest is not None:
             removed_thread_ids.add(normalized_thread_id)
-        self._runtime_interest.close_in_browser(normalized_thread_id)
+        if not keep_open:
+            self._runtime_interest.close_in_browser(normalized_thread_id)
         self._runtime_interest.clear_desired_clients(normalized_thread_id)
         return WebSelectionConvergence(
             cleared_profiles=receipts,

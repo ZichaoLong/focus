@@ -73,6 +73,8 @@ const composerSendShortcutPreference = createFocusComposerSendShortcutPreference
 const isNarrowViewport = useNarrowViewport();
 const showNarrowSwitcher = ref(false);
 const showSettings = ref(false);
+const showArchived = ref(false);
+watch(showSettings, open => { if (!open) showArchived.value = false; });
 const showModelPicker = ref(false);
 const showGoalDialog = ref(false);
 const showReviewDialog = ref(false);
@@ -390,7 +392,7 @@ async function handleSubmit(payload: ComposerSubmission): Promise<void> {
   // Composer also gates every input path, but keep this shell boundary
   // fail-closed so a stale/synthetic component event cannot cross into /cd or
   // a prompt mutation while the visible target is still optimistic.
-  if (!client.scopeReady.value) {
+  if (!client.scopeReady.value || client.snapshot.value?.resume_required) {
     payload.retain();
     return;
   }
@@ -498,6 +500,34 @@ function canRecoverUnknownSubmission(draft: UnknownSubmissionDraft): boolean {
       : client.connection.value === 'connected')
     && !!draft.threadId
     && localPossiblySentHandoff;
+}
+
+function selectFromDirectory(threadId: string): Promise<void> {
+  if (threadId === client.activeThreadId.value && client.snapshot.value?.resume_required) {
+    return confirmGoalResume();
+  }
+  return client.selectThread(threadId);
+}
+
+async function confirmGoalResume(): Promise<void> {
+  const thread = client.activeThreadId.value;
+  const epoch = client.runtimeEpoch.value;
+  const scope = client.composerScopeId.value;
+  const current = () => thread && scope && client.scopeReady.value
+    && thread === client.activeThreadId.value && scope === client.composerScopeId.value
+    && epoch === client.runtimeEpoch.value && client.snapshot.value?.thread.id === thread
+    && client.snapshot.value.resume_required && !client.snapshotInvalidated.value
+    && client.connection.value === 'connected' && !client.actionBusy.value;
+  if (!current()) return;
+  const approved = await confirm({
+    title: t('focus.resumeGoalQuestion'),
+    message: t('focus.resumeGoalNotice'),
+    confirmLabel: t('focus.confirmGoalResume'),
+    cancelLabel: t('focus.cancel'),
+    variant: 'danger',
+    defaultAction: 'cancel',
+  });
+  if (approved && current()) await client.selectThread(thread);
 }
 
 async function confirmProcessLocalMutationDiscard(
@@ -1037,7 +1067,7 @@ onUnmounted(() => {
           :session-action-capabilities="sessionActionCapabilities"
           :allow-workspace-actions="false"
           :allow-workspace-reorder="false"
-          @select="client.selectThread($event)"
+          @select="selectFromDirectory($event)"
           @rename="(id, title) => client.renameThread(id, title)"
           @archive="threadActions?.confirmArchiveThread($event)"
           @close-thread="client.closeThread"
@@ -1193,7 +1223,12 @@ onUnmounted(() => {
           </template>
         </ReadingModeControls>
         <FocusPrimaryNotices
-          v-if="!readingMode"
+          v-if="!readingMode || client.errorPresentation.value.threadId || client.snapshot.value?.resume_required"
+          :resume-required="client.snapshot.value?.resume_required"
+          @resume-goal="confirmGoalResume"
+          @reopen="client.selectThread"
+          @retry-read="client.retryThreadRead"
+          @view-archived="showArchived = true; showSettings = true"
           :document-reload-required="client.documentReloadRequired.value"
           :document-unregistered="client.documentFailure.value === 'document_unregistered'"
           :projection-stale="client.snapshotInvalidated.value"
@@ -1234,8 +1269,8 @@ onUnmounted(() => {
           :message-access="client.messageAccess.value"
           :session-id="client.activeThreadId.value"
           :composer-session-id="client.composerScopeId.value"
-          :history-edit-available="client.connection.value === 'connected' && !client.actionBusy.value && !client.historyEditPrompt.value"
-          :composer-ready="client.scopeReady.value"
+          :history-edit-available="!client.snapshot.value?.resume_required && client.connection.value === 'connected' && !client.actionBusy.value && !client.historyEditPrompt.value"
+          :composer-ready="client.scopeReady.value && !client.snapshot.value?.resume_required"
           :approvals="client.pendingApprovals.value"
           :tasks="client.tasks.value"
           :status="client.status.value"
@@ -1245,7 +1280,7 @@ onUnmounted(() => {
           :questions="client.questions.value"
           :pending-question-actions="client.pendingQuestionActions.value"
           :pending-approval-actions="client.pendingApprovalActions.value"
-          :interaction-enabled="client.connection.value === 'connected'"
+          :interaction-enabled="client.connection.value === 'connected' && !client.snapshot.value?.resume_required"
           :running="client.running.value"
           :interrupt-enabled="client.canInterrupt.value"
           :turn-active="client.running.value"
@@ -1439,6 +1474,7 @@ onUnmounted(() => {
 
       <FocusSettingsSurface
         v-model:open="showSettings"
+        :show-archived="showArchived"
         :client="client"
         :color-scheme="colorScheme"
         :activity-favicon-enabled="activityFaviconPreference.enabled.value"
@@ -1487,7 +1523,7 @@ onUnmounted(() => {
         :allow-workspace-create="false"
         :allow-session-actions="!readingMode"
         :allow-workspace-actions="false"
-        @select="client.selectThread($event)"
+        @select="selectFromDirectory($event)"
         @create="openWorkspaceDraft(client.activeWorkspaceId.value)"
         @create-in-workspace="openWorkspaceDraft($event)"
         @rename="(id, title) => client.renameThread(id, title)"

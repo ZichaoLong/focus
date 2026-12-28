@@ -84,6 +84,7 @@ export function snapshot(pendingRequests: FocusPendingRequest[] = []): FocusThre
     active_turn_status: 'inProgress',
     pending_requests: pendingRequests,
     mutation_unknown: null,
+    resume_required: false,
   } as FocusThreadSnapshot;
 }
 

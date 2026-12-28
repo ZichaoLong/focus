@@ -153,6 +153,9 @@ submission/active lease。
 机器级 loaded gate 加 `ThreadRuntimeLeaseStore` 回答“哪个 Focus instance 可以把 thread 保持 live”。
 跨实例只支持 cold migration；无法确认其他实例是否仍 loaded 时拒绝。runtime lease 不是用户 writer。
 
+实例[打开列表](../contracts/focus-web-wire.zh-CN.md#浏览器线程打开与关闭)只记录用户在本实例保留的线程。
+重启恢复的 ID 不参与 loaded gate，不占用 holder。客户端实际访问才按需建立订阅，打开意图随后参与已建立订阅的保留判定。
+
 app-server subscription 是另一项 connection-local fact。固定 Codex `0.147.0` 中，
 [`thread/unsubscribe` 把 request connection 传入 effect](https://github.com/openai/codex/blob/be6e8eac029b183056b7e4402879f15d2c85f61b/codex-rs/app-server/src/request_processors/thread_processor.rs#L472-L479)，
 并且[只从互相索引中删除该 connection/thread pair](https://github.com/openai/codex/blob/be6e8eac029b183056b7e4402879f15d2c85f61b/codex-rs/app-server/src/thread_state.rs#L472-L504)。

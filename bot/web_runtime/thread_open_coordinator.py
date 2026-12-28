@@ -18,7 +18,6 @@ from bot.adapters.base import (
 from bot.codex_protocol.client import CodexRpcError
 from bot.interaction_contract import MCP_ELICITATION, USER_INPUT
 from bot.runtime_loop import RuntimeContextGuard
-from bot.runtime_state import LOADED_BACKEND_THREAD_STATUSES
 from bot.stores.interaction_lease_store import InteractionLease, InteractionLeaseStore
 from bot.stores.thread_runtime_lease_store import ThreadRuntimeLease
 from bot.stores.web_next_turn_settings_store import WebNextTurnSettings
@@ -27,15 +26,11 @@ from bot.thread_runtime_authority import (
     PendingThreadResume,
     PreparedThreadResumePage,
     ThreadResumeClaimReceipt,
-    ThreadResumeInProgress,
     ThreadResumeLeaseReceipt,
     ThreadResumeLocalCommitFailed,
     ThreadResumeLocalFailurePolicy,
 )
-from bot.thread_runtime_coordination import (
-    ManagedLoadedThreadInventorySnapshot,
-    ThreadRuntimeAdmissionError,
-)
+from bot.thread_runtime_coordination import ManagedLoadedThreadInventorySnapshot
 from bot.web_runtime.direct_thread_target_coordinator import (
     WebDirectThreadTargetCoordinator,
     require_web_direct_thread_snapshot,
@@ -52,6 +47,12 @@ from bot.web_runtime.interaction_inbox import (
 )
 from bot.web_runtime.operation_service import WebOperationService
 from bot.web_runtime.projection import FocusWebProjection
+from bot.web_runtime.thread_availability import (
+    archived_summary,
+    classify_web_thread_unavailable_error,
+    confirmed_unavailable_target,
+    unavailable_target_error,
+)
 from bot.web_runtime.thread_read_projection import (
     WebThreadHistoryEffect,
     WebThreadHistoryProjection,
@@ -143,6 +144,7 @@ class WebThreadListEffect:
     managed_inventory: ManagedLoadedThreadInventorySnapshot
     runtime_leases: tuple[ThreadRuntimeLease, ...]
     interaction_leases: tuple[InteractionLease, ...]
+    unavailable: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,57 +215,6 @@ class WebThreadHistoryPreparation:
     connection_generation: int
 
 
-def classify_web_thread_unavailable_error(
-    exc: Exception,
-) -> tuple[str, int, str, bool] | None:
-    """Map reviewed upstream read failures to the public Web open contract."""
-
-    if isinstance(exc, ThreadResumeInProgress):
-        return (
-            "runtime_resume_in_progress",
-            409,
-            "Another request is already resuming this thread. Refresh after that "
-            "request settles; Focus did not send a second resume.",
-            False,
-        )
-
-    if isinstance(exc, ThreadRuntimeAdmissionError):
-        instance = exc.blocking_instance
-        if instance and exc.blocking_status in LOADED_BACKEND_THREAD_STATUSES:
-            return (
-                "thread_loaded_elsewhere",
-                409,
-                f"This thread is still loaded by Focus instance {instance}. "
-                f"Open it with `focusctl --instance {instance} web open`, or wait for that runtime to unload.",
-                True,
-            )
-        target = f" Focus instance {instance}" if instance else " local Focus runtimes"
-        return (
-            "thread_runtime_unverified",
-            503,
-            f"Focus could not verify loaded-thread state for{target}, so it did not open this thread. "
-            "Retry after local runtime coordination is available.",
-            False,
-        )
-    if isinstance(exc, CodexRpcError):
-        message = str(exc.error.get("message", "") or "").strip()
-        lowered = message.lower()
-        if " is archived" in lowered:
-            return (
-                "thread_archived",
-                409,
-                "This thread is archived. Unarchive it before opening it in Focus Web.",
-                True,
-            )
-        if "not found" in lowered or "does not exist" in lowered:
-            return ("thread_not_found", 404, "This thread no longer exists.", True)
-    if isinstance(exc, ValueError):
-        message = str(exc).strip().lower()
-        if "未找到匹配的线程" in message or message == "unknown thread":
-            return ("thread_not_found", 404, "This thread no longer exists.", True)
-    return None
-
-
 class WebThreadOpenCoordinator:
     """Run Web inventory, thread-open, and older-history transactions."""
 
@@ -308,6 +259,9 @@ class WebThreadOpenCoordinator:
         self._goal_resume_policy = goal_resume_policy
         self._read_model = read_model
         self._runtime_interest = runtime_interest
+        # A cold directory read can discover removal just before a client
+        # restores its selection. Keep the reason only for that close version.
+        self._unavailable: dict[str, tuple[int, str]] = {}
         self._selection = selection
         self._projection = projection
         self._interaction_leases = interaction_leases
@@ -422,20 +376,26 @@ class WebThreadOpenCoordinator:
                     if summary.thread_id != thread_id:
                         continue
                     summaries.append(summary)
+        unavailable: list[tuple[str, str]] = []
         if prepared.scope == "current" and not prepared.archived:
             known_ids = {summary.thread_id for summary in summaries}
             current_ids = set(prepared.browser_open_thread_ids)
             for thread_id in sorted(current_ids - known_ids):
                 try:
-                    summaries.append(
-                        self._ports.read_thread(
-                            thread_id,
-                            False,
-                            expected_connection_generation=generation,
-                        ).summary
-                    )
-                except Exception:
+                    summary = self._ports.read_thread(
+                        thread_id, False, expected_connection_generation=generation,
+                    ).summary
+                except Exception as exc:
+                    code = confirmed_unavailable_target(exc, thread_id)
+                    if code:
+                        unavailable.append((thread_id, code))
                     continue
+                if summary.thread_id != thread_id or summary.ephemeral:
+                    continue
+                if archived_summary(summary):
+                    unavailable.append((thread_id, "thread_archived"))
+                else:
+                    summaries.append(summary)
         summaries = [summary for summary in summaries if not summary.ephemeral]
         runtime_leases = (
             tuple(self._ports.list_thread_runtime_leases())
@@ -449,6 +409,7 @@ class WebThreadOpenCoordinator:
             managed_inventory=managed_inventory,
             runtime_leases=runtime_leases,
             interaction_leases=interaction_leases,
+            unavailable=tuple(unavailable),
         )
 
     def settle_list_threads(
@@ -461,6 +422,14 @@ class WebThreadOpenCoordinator:
             prepared.connection_generation,
             lambda: self._claim_list_threads_projection(prepared),
         )
+        # Only exact inventory reads may retire cold membership. Live rows
+        # converge through the ordinary selection and lifecycle owners.
+        with self._runtime_interest.defer_open_list_save():
+            for thread_id, code in effect.unavailable:
+                if self._runtime_interest.has_interest(thread_id) or not self._runtime_interest.is_browser_open(thread_id):
+                    continue
+                self._runtime_interest.close_in_browser(thread_id)
+                self._unavailable[thread_id] = (self._runtime_interest.browser_close_version(thread_id), code)
         observed_thread_ids = frozenset(
             summary.thread_id
             for summary in effect.summaries
@@ -553,7 +522,8 @@ class WebThreadOpenCoordinator:
         opened_ids = self._runtime_interest.browser_open_thread_ids()
         # Clear before selection convergence so it cannot schedule cleanup on a
         # stopped backend. Invalidate in-flight opens even if profile I/O fails.
-        self._runtime_interest.clear()
+        self._runtime_interest.reset_browser_open()
+        self._unavailable.clear()
         for thread_id in opened_ids:
             self._runtime_interest.close_in_browser(thread_id)
             try:
@@ -582,13 +552,13 @@ class WebThreadOpenCoordinator:
         )
         normalized_thread_id = require_web_thread_id(thread_id)
         if not open_in_browser and not self._runtime_interest.is_browser_open(normalized_thread_id):
+            version, code = self._unavailable.get(normalized_thread_id, (-1, ""))
+            if version != self._runtime_interest.browser_close_version(normalized_thread_id):
+                code = "thread_not_open"
             self._direct_targets.clear_unusable_thread(
-                normalized_thread_id, reason="web_thread_closed",
+                normalized_thread_id, reason="web_thread_not_open_selection_cleared",
             )
-            raise WebRuntimeError(
-                "This thread is closed in this Focus instance. Open it from the global list to continue.",
-                code="thread_not_open", status=409, details={"thread_id": normalized_thread_id},
-            )
+            raise unavailable_target_error(normalized_thread_id, code)
         requested_turn_limit = self._requested_turn_limit(turn_limit)
         return WebThreadOpenPreparation(
             client_id=normalized_client_id,
@@ -627,6 +597,8 @@ class WebThreadOpenCoordinator:
             thread_id=prepared.thread_id,
             operation="作为独立会话打开",
         )
+        if archived_summary(metadata.summary):
+            raise unavailable_target_error(prepared.thread_id, "thread_archived")
         goal: ThreadGoalSummary | None = None
         goal_known = False
         goal_requires_writer_admission = False
@@ -720,6 +692,10 @@ class WebThreadOpenCoordinator:
                     raise
             else:
                 resume_admitted = True
+        # A restore/refresh GET may rebuild an observer subscription, but must
+        # never be the action that continues a goal or admits a writer.
+        if not initial.open_in_browser and observed.goal_requires_writer_admission:
+            resume_admitted = False
         if not resume_admitted:
             return WebThreadOpenEffectPreparation(
                 initial=initial,
@@ -730,11 +706,11 @@ class WebThreadOpenCoordinator:
         try:
             resume_claim = self._ports.claim_resume_thread_page(initial.thread_id)
         except Exception as exc:
-            unavailable = classify_web_thread_unavailable_error(exc)
+            unavailable = classify_web_thread_unavailable_error(exc, initial.thread_id)
             if unavailable is None:
                 raise
-            code, status, message, _clear_target = unavailable
-            raise WebRuntimeError(message, code=code, status=status) from exc
+            error, _clear_target = unavailable
+            raise error from exc
         return WebThreadOpenEffectPreparation(
             initial=initial,
             observed=observed,
@@ -1031,7 +1007,8 @@ class WebThreadOpenCoordinator:
     ) -> WebThreadOpenSettlement | WebThreadOpenFailureSettlement:
         self._runtime_context_guard()
         try:
-            return self._settle_read_thread_effect(prepared, effect)
+            with self._runtime_interest.defer_open_list_save():
+                return self._settle_read_thread_effect(prepared, effect)
         finally:
             # Every claimed effect retires its optional replay capability,
             # including future early returns and exceptional settlement paths.
@@ -1171,14 +1148,14 @@ class WebThreadOpenCoordinator:
         initial: WebThreadOpenPreparation,
         exc: Exception,
     ) -> WebThreadOpenFailureSettlement:
-        unavailable = classify_web_thread_unavailable_error(exc)
+        unavailable = classify_web_thread_unavailable_error(exc, initial.thread_id)
         if unavailable is None:
             return WebThreadOpenFailureSettlement(exc)
-        code, status, message, clear_target = unavailable
+        error, clear_target = unavailable
         return WebThreadOpenFailureSettlement(
-            WebRuntimeError(message, code=code, status=status),
+            error,
             clear_unusable_reason=(
-                f"web_{code}_selection_cleared"
+                f"web_{error.code}_selection_cleared"
                 if clear_target and self._open_read_is_current(initial)
                 else ""
             ),
@@ -1244,7 +1221,11 @@ class WebThreadOpenCoordinator:
             self._runtime_call(
                 self._ports.run_if_connection_generation,
                 initial.connection_generation,
-                lambda: (self._require_document_operation(initial.document), self._require_observation(initial.observation)),
+                lambda: (
+                    self._require_document_operation(initial.document),
+                    self._require_browser_open_current(initial),
+                    self._require_observation(initial.observation),
+                ),
             )
         try:
             selection = (
@@ -1271,12 +1252,14 @@ class WebThreadOpenCoordinator:
                         selected = self._workspace.materialize_persisted_selection(selection)
                         self._lifecycle.settle_runtime_cleanup_candidates(selected.runtime_cleanup_thread_ids)
                     if cleanup is not None:
+                        self._require_browser_open_current(initial)
                         self._direct_targets.settle_unusable_thread_cleanup(cleanup)
-                self._runtime_call(
-                    self._ports.run_if_connection_generation,
-                    initial.connection_generation,
-                    materialize,
-                )
+
+                def settle_failure() -> None:
+                    with self._runtime_interest.defer_open_list_save():
+                        self._ports.run_if_connection_generation(initial.connection_generation, materialize)
+
+                self._runtime_call(settle_failure)
         except (AdapterOutboundRequestEpochLost, WebRuntimeError):
             pass
         except Exception:
@@ -1365,10 +1348,11 @@ class WebThreadOpenCoordinator:
                 reason=reason or "web_autonomous_turn_admitted",
                 changed=released or (not reason and admission.acquired),
             )
-        return self._ports.run_if_connection_generation(
-            initial.connection_generation,
-            claim,
-        )
+        with self._runtime_interest.defer_open_list_save():
+            return self._ports.run_if_connection_generation(
+                initial.connection_generation,
+                claim,
+            )
 
     def persist_read_thread_selection(
         self,
@@ -1419,6 +1403,11 @@ class WebThreadOpenCoordinator:
             snapshot, turns_page = prepared.observed.metadata, page
         else:
             raise RuntimeError("Web thread read did not return a bounded turn page")
+        # A writer owned elsewhere can turn a proposed resume into a passive
+        # page read. Only a settled resume or a current subscription is live.
+        live_subscription = isinstance(page, ThreadResumePage) or (
+            prepared.kind == "passive" and prepared.live_subscription
+        )
         return self._ports.run_if_connection_generation(
             prepared.initial.connection_generation,
             lambda: self._settle_open_snapshot(
@@ -1430,7 +1419,8 @@ class WebThreadOpenCoordinator:
                 interaction_lease_error=effect.interaction_lease_error,
                 normalized_cwd=effect.normalized_cwd,
                 goal=commit.goal,
-                live_subscription=prepared.live_subscription,
+                live_subscription=live_subscription,
+                resume_required=not live_subscription and prepared.observed.goal_requires_writer_admission,
                 commit=commit,
                 selection=selection,
             ),
@@ -1505,24 +1495,13 @@ class WebThreadOpenCoordinator:
                     else ""
                 ),
             )
-        unavailable = classify_web_thread_unavailable_error(exc)
-        if unavailable is None:
-            error = exc
-            clear_reason = ""
-        else:
-            code, status, message, clear_target = unavailable
-            error = WebRuntimeError(message, code=code, status=status)
-            clear_reason = (
-                f"web_{code}_selection_cleared"
-                if clear_target and self._open_read_is_current(initial)
-                else ""
-            )
+        failure = self._read_failure_settlement(initial, exc)
         return WebThreadOpenFailureSettlement(
-            error,
+            failure.error,
             release_autonomous_reason=(
                 "web_goal_writer_resume_failed" if admission else ""
             ),
-            clear_unusable_reason=clear_reason,
+            clear_unusable_reason=failure.clear_unusable_reason,
         )
 
     def _commit_uncertain_resume_current_generation(
@@ -1564,6 +1543,7 @@ class WebThreadOpenCoordinator:
         normalized_cwd: str,
         goal: ThreadGoalSummary | None,
         live_subscription: bool,
+        resume_required: bool,
         commit: WebThreadOpenCommit,
         selection: WebThreadSelection,
     ) -> WebThreadOpenProjection:
@@ -1639,6 +1619,7 @@ class WebThreadOpenCoordinator:
                 self._instance_name if live_subscription else ""
             ),
             observed_here=live_subscription,
+            resume_required=resume_required,
             pending_requests=pending_requests,
             coordinates=projection_coordinates,
             older_turn_cursor=page.next_cursor or "",
@@ -1934,6 +1915,7 @@ class WebThreadOpenCoordinator:
         if self._runtime_interest.open_in_browser(
             prepared.thread_id, expected_close_version=prepared.browser_close_version,
         ):
+            self._unavailable.pop(prepared.thread_id, None)
             try:
                 self._projection.publish("thread_invalidated", thread_id=prepared.thread_id, reason="web_thread_opened")
             except Exception:

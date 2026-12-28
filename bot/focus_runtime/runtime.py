@@ -205,6 +205,7 @@ from bot.stores.web_next_turn_settings_store import (
     WebNextTurnSettings,
     WebNextTurnSettingsStore,
 )
+from bot.stores.web_open_threads_store import WebOpenThreadsStore
 from bot.stores.web_writer_profile_store import WebWriterProfileStore
 from bot.thread_subscription_registry import ThreadSubscriptionRegistry
 from bot.thread_runtime_coordination import (
@@ -619,6 +620,7 @@ class FocusRuntime:
             web_display_name=cfg.web_display_name,
             interaction_lease_store=self._interaction_lease_store,
             profile_store=self._web_writer_profile_store,
+            open_threads_store=WebOpenThreadsStore(self._data_dir),
             next_turn_settings_store=self._web_next_turn_settings_store,
             attachment_store=self._web_attachment_store,
             remember_direct_thread_summary=self._direct_thread_targets.remember,

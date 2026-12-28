@@ -541,6 +541,7 @@ export interface FocusActiveTurnContext {
 }
 
 export interface FocusThreadSnapshot extends FocusCoordinates {
+  resume_required: boolean;
   thread: FocusThreadSummary;
   turns: ChatTurn[];
   active_turn_id: string;
@@ -964,6 +965,11 @@ export function isStaleThreadProjectionError(
 ): error is FocusApiError {
   return isStaleWebReadError(error, expectedCode)
     && error.code !== 'stale_document_read';
+}
+
+export interface FocusOpenListSettings {
+  enabled: boolean;
+  warning: FocusWebWireEnum<'open_list_warning'>;
 }
 
 export interface FocusDataRetentionPolicy {

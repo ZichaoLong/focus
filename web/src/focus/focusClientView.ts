@@ -337,8 +337,13 @@ export function createFocusClientView(options: FocusClientViewOptions) {
       return unavailableCapabilities();
     }
     const source = thread.action_capabilities;
+    const close = source?.close === true && thread.pending_interaction === 'none';
+    const current = options.snapshot.value;
+    if (current?.resume_required && current.thread.id === thread.id) {
+      return { ...unavailableCapabilities(), close, export: source?.export === true };
+    }
     return {
-      close: source?.close === true && thread.pending_interaction === 'none',
+      close,
       rename: source?.rename === true,
       archive: source?.archive === true,
       fork: source?.fork === true,
@@ -421,6 +426,7 @@ export function createFocusClientView(options: FocusClientViewOptions) {
     options.connection.value === 'connected'
     && options.scopeReady.value
     && !options.snapshotInvalidated.value
+    && !options.snapshot.value?.resume_required
     && activeThread.value?.action_capabilities?.compact === true
   ));
   const turns = computed(() => options.snapshot.value?.turns ?? []);

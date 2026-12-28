@@ -31,6 +31,18 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2, separators=(",", ": "))
 
 
+def _enum_table() -> str:
+    """Keep short wire enums together on a single, reviewable line."""
+    rows = []
+    for enum in FOCUS_WEB_ENUMS:
+        values = json.dumps(enum.values, ensure_ascii=False)
+        key = f"  {json.dumps(enum.name)}: "
+        if len(key + values) > 110:
+            values = _json(enum.values).replace("\n", "\n  ")
+        rows.append(key + values)
+    return "{\n" + ",\n".join(rows) + "\n}"
+
+
 def render_typescript() -> str:
     endpoints = {
         endpoint.name: {
@@ -42,7 +54,6 @@ def render_typescript() -> str:
     }
     events = [event.name for event in FOCUS_WEB_EVENTS]
     thread_events = [event.name for event in FOCUS_WEB_EVENTS if event.thread_scoped]
-    enums = {enum.name: list(enum.values) for enum in FOCUS_WEB_ENUMS}
     records = {
         record.name: {
             "typescriptType": record.typescript_type,
@@ -78,7 +89,7 @@ export function focusWebEndpointPath(
   }});
 }}
 
-export const FOCUS_WEB_ENUMS = {_json(enums)} as const;
+export const FOCUS_WEB_ENUMS = {_enum_table()} as const;
 export type FocusWebWireEnumName = keyof typeof FOCUS_WEB_ENUMS;
 export type FocusWebWireEnum<Name extends FocusWebWireEnumName> =
   (typeof FOCUS_WEB_ENUMS)[Name][number];

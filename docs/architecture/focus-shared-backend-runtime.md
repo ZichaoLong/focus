@@ -189,6 +189,10 @@ The machine-level loaded gate plus `ThreadRuntimeLeaseStore` answers which Focus
 instance may keep a thread live. Cross-instance movement is cold migration only; an
 unverifiable loaded state is rejected. A runtime lease is not a user writer.
 
+The instance [open list](../contracts/focus-web-wire.md#browser-thread-open-and-close) records the threads users keep open.
+Restored IDs acquire no holder and have no effect on the loaded gate. Client access acquires subscriptions
+on demand. Membership then participates in retaining established subscriptions.
+
 App-server subscription is a separate, connection-local fact. In the pinned
 Codex `0.147.0` baseline, [`thread/unsubscribe` passes the request connection
 into the effect](https://github.com/openai/codex/blob/be6e8eac029b183056b7e4402879f15d2c85f61b/codex-rs/app-server/src/request_processors/thread_processor.rs#L472-L479),

@@ -63,7 +63,7 @@ export interface FocusNavigationProfileOptions {
    *  thread selection. History remains owned outside navigation/projection. */
   clearHistoryView(): void;
   updateThreadQuery(threadId: string): void;
-  reportError(error: unknown): void;
+  reportError(error: unknown, threadId?: string): void;
   clearError(): void;
   setNavigationLoading(loading: boolean): void;
   threadUnavailableReason(threadId: string): string;
@@ -482,11 +482,11 @@ export function createFocusNavigationProfile(
 
   async function settleNavigationRead(
     receipt: NavigationIntentReceipt,
-    reportFailure = true,
     staleRetryUsed = false,
     openInBrowser = false,
   ): Promise<boolean> {
     if (disposed.value) return false;
+    const target = activeThreadId.value;
     try {
       const refreshed = await requireProjection().refreshActiveThread({
         openInBrowser,
@@ -505,14 +505,12 @@ export function createFocusNavigationProfile(
       const current = navigationIntentIsCurrent(receipt.navigationGeneration);
       if (isStaleWebReadError(error) && current) {
         if (!staleRetryUsed) {
-          return settleNavigationRead(receipt, reportFailure, true);
+          return settleNavigationRead(receipt, true);
         }
         requireProjection().scheduleProjectionRefresh();
         return false;
       }
-      if (current && reportFailure) {
-        options.reportError(error);
-      }
+      if (current) options.reportError(error, target);
     }
     if (markNavigationFailed(receipt.navigationGeneration)) {
       await reconcileFailedNavigation(receipt.navigationGeneration);
@@ -529,12 +527,15 @@ export function createFocusNavigationProfile(
       options.reportError(new Error(unavailableReason));
       return;
     }
+    // A same-thread reconnect can return the very same revision. Preserve
+    // its window and anchor even if the snapshot watcher has nothing to do.
+    const switching = activeThreadId.value !== normalized;
     const receipt = beginThreadNavigation(normalized);
     options.setNavigationLoading(true);
-    options.clearHistoryView();
+    if (switching) options.clearHistoryView();
     options.clearError();
     try {
-      await settleNavigationRead(receipt, true, false, true);
+      await settleNavigationRead(receipt, false, true);
     } finally {
       if (navigationIntentIsCurrent(receipt.navigationGeneration)) {
         if (disposed.value) return;
@@ -712,10 +713,8 @@ export function createFocusNavigationProfile(
     }
   }
 
-  async function refreshConfirmedTarget(
-    threadId: string,
-    reportFailure: boolean,
-  ): Promise<boolean> {
+  async function refreshConfirmedTarget(threadId: string): Promise<boolean> {
+    const generation = navigationGeneration.value;
     try {
       if (await requireProjection().refreshActiveThread({
         navigationGeneration: navigationGeneration.value,
@@ -726,9 +725,9 @@ export function createFocusNavigationProfile(
         requireProjection().scheduleProjectionRefresh();
         return false;
       }
-      if (!disposed.value && reportFailure) options.reportError(error);
+      if (!disposed.value && navigationIntentIsCurrent(generation)) options.reportError(error, threadId);
     }
-    if (disposed.value) return false;
+    if (disposed.value || !navigationIntentIsCurrent(generation)) return false;
     requireNavigationRepair();
     await reconcileFailedNavigation(navigationGeneration.value);
     const confirmed = scopeReceipt.value;
@@ -757,13 +756,13 @@ export function createFocusNavigationProfile(
     }
     const current = scopeReceipt.value;
     if (current?.selectedThreadId === target && scopeReceiptIsCurrent(current)) {
-      // The direct read can compare-clear a stale durable selection and
-      // converge silently to a writable draft.
-      await refreshConfirmedTarget(target, Boolean(recovery));
+      // A stale selection can be cleared by this GET. Keep the failed
+      // target in its notice so only an explicit user action can reopen it.
+      await refreshConfirmedTarget(target);
     } else if (recovery) {
       await confirmUnconfirmedThread(target);
     } else {
-      await settleNavigationRead(beginThreadNavigation(target), requested === '');
+      await settleNavigationRead(beginThreadNavigation(target));
     }
   }
 

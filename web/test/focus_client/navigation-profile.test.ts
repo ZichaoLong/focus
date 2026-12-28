@@ -8,6 +8,69 @@ import { FakeApi, installFocusClientTestHooks, snapshot, thread } from './suppor
 installFocusClientTestHooks();
 
 describe('Focus Web client', () => {
+  it.each([
+    ['thread_not_open', 'reopen'], ['thread_archived', 'archive'],
+    ['thread_loaded_elsewhere', 'retry'], ['thread_runtime_unverified', 'retry'],
+  ])('keeps the failed saved target for %s without opening it', async (code, action) => {
+    const api = new FakeApi();
+    const read = vi.spyOn(api, 'readThread');
+    const client = useFocusWebClient(api);
+    read.mockRejectedValueOnce(new FocusApiError('Failed read', {
+      code, status: code === 'thread_runtime_unverified' ? 503 : 409,
+      details: { blocking_instance: 'secondary' },
+    }));
+    await client.load();
+    expect(client.errorPresentation.value).toMatchObject({ threadId: 'thread-1', threadAction: action });
+    if (code === 'thread_loaded_elsewhere') expect(client.errorMessage.value).toContain('secondary');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith('thread-1', expect.any(Number));
+    if (action === 'retry') {
+      await client.retryThreadRead();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenLastCalledWith('thread-1', expect.any(Number));
+      expect(client.errorMessage.value).toBe('');
+    }
+    client.dispose();
+  });
+
+  it('only retries a competing restoration with the same GET intent', async () => {
+    const api = new FakeApi();
+    const read = vi.spyOn(api, 'readThread');
+    const client = useFocusWebClient(api);
+    read.mockRejectedValueOnce(new FocusApiError('Already resuming', {
+      code: 'runtime_resume_in_progress', status: 409,
+    }));
+    const loading = client.load();
+    await vi.advanceTimersByTimeAsync(150);
+    await loading;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[0]).toEqual(['thread-1', expect.any(Number)]);
+    expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+    expect(client.errorMessage.value).toBe('');
+    expect(client.snapshot.value?.thread.id).toBe('thread-1');
+    client.dispose();
+  });
+
+  it('does not admit a prompt or interruption while a goal needs confirmation', async () => {
+    const api = new FakeApi();
+    api.currentSnapshot = { ...api.currentSnapshot, resume_required: true };
+    api.currentSnapshot.thread.action_capabilities.close = true;
+    api.currentSnapshot.thread.action_capabilities.export = true;
+    const client = useFocusWebClient(api);
+    await client.load();
+    api.handlers?.open?.();
+    api.emit({ type: 'hello', runtime_epoch: 'epoch-1', revision: 0 });
+    expect(client.connection.value).toBe('connected');
+    expect(client.scopeReady.value).toBe(true);
+    expect(client.canSubmit.value).toBe(false);
+    expect(client.canInterrupt.value).toBe(false);
+    expect(client.canCompact.value).toBe(false);
+    expect(client.activeSessionActionCapabilities.value).toMatchObject({
+      goal: false, review: false, close: true, export: true,
+    });
+    client.dispose();
+  });
+
   it('waits for server cwd admission before opening a new-workspace draft', async () => {
     const api = new FakeApi();
     const otherWorkspaceThread = {

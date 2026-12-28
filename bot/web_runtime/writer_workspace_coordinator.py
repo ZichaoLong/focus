@@ -522,6 +522,12 @@ class WebWriterWorkspaceCoordinator:
         convergence = self._selection.materialize_cleared_unusable_thread(
             thread_id,
             receipts,
+            # An unavailable selection is not a new close request. In
+            # particular an old GET cannot supersede a fresh explicit open.
+            keep_open=reason in {
+                "web_thread_loaded_elsewhere_selection_cleared",
+                "web_thread_not_open_selection_cleared",
+            },
         )
         if convergence.cleared_profiles:
             self._projection.publish(

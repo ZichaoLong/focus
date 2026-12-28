@@ -24,6 +24,7 @@ import type {
   FocusMutationResult,
   FocusNextTurnSettings,
   FocusNextTurnSettingsResult,
+  FocusOpenListSettings,
   FocusOwner,
   FocusPendingRequest,
   FocusPromptResultReceipt,
@@ -808,10 +809,17 @@ function isThreadSelectionScope(
     && value.attachment_scope_disposition === 'unchanged';
 }
 
+export const decodeOpenListSettings: FocusHttpDecoder<FocusOpenListSettings> = value => {
+  if (!isRequiredRecord('open_list_settings', value) || !hasExactRequiredFields('open_list_settings', value)
+    || typeof value.enabled !== 'boolean' || !isFocusWebWireEnum('open_list_warning', value.warning)) return null;
+  return { enabled: value.enabled, warning: value.warning };
+};
+
 export const decodeFocusThreadSnapshot: FocusHttpDecoder<FocusThreadSnapshot> = (value) => {
   if (
     !isRequiredRecord('thread_snapshot', value)
     || !hasExactRequiredFields('thread_snapshot', value)
+    || !hasBoolean(value, 'resume_required')
     || !hasCoordinates(value)
   ) return null;
   if (!isThreadSummary(value.thread)) return null;

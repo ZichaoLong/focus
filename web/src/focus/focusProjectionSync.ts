@@ -29,7 +29,7 @@ import type {
   FocusThreadSnapshot,
   FocusThreadSummary,
 } from './types';
-import { isStaleWebReadError } from './types';
+import { FocusApiError, isStaleWebReadError } from './types';
 
 const THREAD_LIST_DELTA_METHODS = new Set([
   'thread/name/updated',
@@ -1014,12 +1014,23 @@ export function createFocusProjectionSync(
     // installed; a repeated stale result stays on the current target and
     // lets the existing projection refresh/reload path converge.
     let staleRetryUsed = false;
+    let resumeWait = 0;
     let result: FocusThreadSnapshot | typeof disposedResult;
     while (true) {
       try {
         result = await awaitProjectionResult(readThreadWindow(threadId, requestIntent, refreshOptions.openInBrowser && !staleRetryUsed));
         break;
       } catch (error) {
+        // Only a competing resume claim is safe to wait for. Never replay a
+        // POST, a transport failure or an uncertain upstream outcome.
+        if (!refreshOptions.openInBrowser && error instanceof FocusApiError
+          && error.status === 409 && error.code === 'runtime_resume_in_progress' && resumeWait < 6) {
+          await new Promise(resolve => setTimeout(resolve, 100 * 2 ** resumeWait++));
+          if (options.navigation.isDisposed || !requests.isCurrent('activeThread', generation)
+            || options.navigation.activeThreadId.value !== threadId || effectiveSnapshotEpoch() !== requestEpoch
+            || options.intentClock.currentIntent !== requestIntent || snapshotInvalidated.value) return false;
+          continue;
+        }
         if (!isStaleWebReadError(error)) throw error;
         if (staleRetryUsed) {
           if (!requests.isCurrent('activeThread', generation)) return false;

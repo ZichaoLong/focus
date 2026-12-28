@@ -108,7 +108,12 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
   // document identity first.
   const documentFailure = ref<'document_replaced' | 'document_unregistered' | null>(null);
   const documentReloadRequired = computed(() => documentFailure.value !== null);
-  const errorPresentation = ref({ message: '', diagnostic: '' });
+  const errorPresentation = ref<{
+    message: string;
+    diagnostic: string;
+    threadId?: string;
+    threadAction?: 'reopen' | 'archive' | 'retry';
+  }>({ message: '', diagnostic: '' });
   const forkNotes = ref<Record<string, FocusForkResult>>({});
   const historyEdits = ref<Record<string, { prompt: FocusHistoryEditPrompt; restoreAutomatically: boolean }>>({});
   let promptErrorLocator: WebPromptResultLocator | null = null;
@@ -709,7 +714,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     return true;
   }
 
-  function reportError(error: unknown): void {
+  function reportError(error: unknown, threadId?: string): void {
     // A staged read can legitimately lose its document/observation fence
     // while a newer read is becoming authoritative.  The owning read path
     // drops that result; keep the internal 409 out of the user-facing banner
@@ -724,6 +729,23 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       return;
     }
     promptErrorLocator = error instanceof FocusPromptError ? error.locator : null;
+    if (threadId) {
+      const code = error instanceof FocusApiError ? error.code : '';
+      const instance = error instanceof FocusApiError ? error.details.blocking_instance : '';
+      const notice = (message: string, threadAction?: 'reopen' | 'archive' | 'retry') => {
+        errorPresentation.value = { message, diagnostic: '', threadId, threadAction };
+      };
+      if (code === 'thread_not_open') return notice(i18n.global.t('focus.threadClosedHere'), 'reopen');
+      if (code === 'thread_archived') return notice(i18n.global.t('focus.threadNowArchived'), 'archive');
+      if (code === 'thread_not_found') return notice(i18n.global.t('focus.threadNowMissing'));
+      if (code === 'thread_loaded_elsewhere' && typeof instance === 'string' && instance) {
+        return notice(i18n.global.t('focus.threadOpenElsewhere', { instance }), 'retry');
+      }
+      if (error instanceof TypeError || (error instanceof FocusApiError
+        && (error.status >= 500 || error.status === 0 || code === 'runtime_resume_in_progress'))) {
+        return notice(i18n.global.t('focus.threadReadUnavailable'), 'retry');
+      }
+    }
     errorPresentation.value = {
       message: error instanceof Error ? error.message : String(error),
       diagnostic: error instanceof FocusPromptError ? error.diagnostic : '',
@@ -1027,6 +1049,13 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     await navigation.selectThread(threadId);
     records?.deliberate(threadId);
     reconcileMaterializedPromptResults();
+  }
+  async function retryThreadRead(): Promise<void> {
+    const { threadAction, threadId } = errorPresentation.value;
+    if (threadAction !== 'retry' || !threadId || navigation.isDisposed) return;
+    clearError();
+    if (activeThreadId.value !== threadId) clearHistoryView();
+    await navigation.confirmUnconfirmedThread(threadId);
   }
   const openWorkspaceDraft = navigation.openWorkspaceDraft;
 
@@ -1432,6 +1461,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     applyUpdate,
     executeBackendReset,
     selectThread,
+    retryThreadRead,
     forkThread,
     editPrompt,
     setThreadScope,

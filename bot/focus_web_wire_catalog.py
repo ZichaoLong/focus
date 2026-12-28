@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Final, Mapping, TypeVar
 
 
-FOCUS_WEB_WIRE_VERSION: Final = 47
+FOCUS_WEB_WIRE_VERSION: Final = 48
 FOCUS_WEB_RUNTIME_NOTICE_FIELD_LIMIT_BYTES: Final = 16 * 1024
 _NAME_RE = re.compile(r"\A[a-z][a-z0-9_]*\Z")
 _PATH_PARAMETER_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
@@ -195,6 +195,8 @@ FOCUS_WEB_ENDPOINTS: Final = (
         "/api/backend-reset",
         "_handle_backend_reset_execute",
     ),
+    FocusWebEndpointSpec("open_list_read", "GET", "/api/settings/open-threads", "_handle_open_list_settings"),
+    FocusWebEndpointSpec("open_list_update", "POST", "/api/settings/open-threads", "_handle_open_list_settings"),
     FocusWebEndpointSpec("data_retention_read", "GET", "/api/settings/data-retention", "_handle_data_retention_read"),
     FocusWebEndpointSpec("data_retention_update", "POST", "/api/settings/data-retention", "_handle_data_retention_update"),
     FocusWebEndpointSpec("data_prune", "POST", "/api/data/prune", "_handle_data_prune"),
@@ -399,6 +401,7 @@ FOCUS_WEB_SESSION_ACTIVITY_ENDPOINT_NAMES: Final = frozenset(
         "profile",
         "next_turn_settings_update",
         "data_retention_update",
+        "open_list_update",
         "data_prune",
         "attachment_upload",
         "thread_start",
@@ -460,6 +463,7 @@ FOCUS_WEB_EVENTS: Final = (
 )
 
 FOCUS_WEB_ENUMS: Final = (
+    _enum("open_list_warning", "none recovered unavailable unsaved"),
     _enum("search_scope", "all prompts replies final"),
     _enum("search_message_kind", "prompt reply process final"),
     _enum("message_navigation_action", "previous_prompt next_prompt related_prompt first_prompt final_answer nearby_prompts"),
@@ -550,6 +554,7 @@ FOCUS_WEB_RECORDS: Final = (
     _record('prompt_first_output_unavailable', 'PromptFirstOutputUnavailable',
             'status reason_code', 'status:prompt_first_output_status'),
     _record('browser_timing', 'BrowserTimingRecord', 'submission_id thread_id submitted_at_ms browser'),
+    _record("open_list_settings", "FocusOpenListSettings", "enabled warning", "warning:open_list_warning"),
     _record("data_retention", "FocusDataRetentionPolicy", "records_days attachments_days"),
     _record("data_prune", "FocusDataPruneResult", "policy results errors records bytes_freed"),
     _record("pdf_job", "", "phase done total warnings", "phase:pdf_phase engine:pdf_engine"),
@@ -795,7 +800,7 @@ FOCUS_WEB_RECORDS: Final = (
         "runtime_epoch revision thread turns active_turn_id active_turn_status "
         "active_turn_context "
         "pending_requests tasks older_turn_cursor has_more_turns goal "
-        "token_usage token_usage_available mutation_unknown selection_scope",
+        "token_usage token_usage_available mutation_unknown selection_scope resume_required",
     ),
     _record("token_usage", "FocusTokenUsage", ""),
     _record(

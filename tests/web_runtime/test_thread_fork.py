@@ -76,6 +76,7 @@ class WebThreadForkTests(WebRuntimeControllerHarness):
         listed = next(t for t in listing["threads"] if t["id"] == "fork-1")
         self.assertEqual(listed["name"], "Demo · 分支 fork-1")
         self.assertTrue(self.controller._runtime_interest.is_browser_open("fork-1"))
+        self.assertEqual(self.open_threads_store.load()[1], {"fork-1"})
         self.assertEqual(self.fake.unsubscribed, [])
         self.assertEqual([t["id"] for t in self.controller.list_threads(scope="current")["threads"]], ["fork-1"])
 

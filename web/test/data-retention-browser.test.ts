@@ -28,6 +28,8 @@ it.each([1280, 390])('updates independent periods, cleans expired data and fits 
     socket.onMessage(message => { if (message === 'ping') socket.send('pong'); });
     setTimeout(() => socket.send(JSON.stringify({ type: 'hello', runtime_epoch: 'epoch-1', revision: 0 })), 20);
   });
+  const openWrites: unknown[] = [];
+  let remember = true;
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     let payload: unknown;
@@ -36,6 +38,14 @@ it.each([1280, 390])('updates independent periods, cleans expired data and fits 
     else if (path === '/api/settings/next-turn') payload = { runtime_epoch: 'epoch-1', revision: 0, next_turn_settings: meta.next_turn_settings };
     else if (path === '/api/operator-status') payload = { status: 'ok', observed_at: 1, poll_after_seconds: 60, warnings: [], runtime_loop: {} };
     else if (path === '/api/threads') payload = { runtime_epoch: 'epoch-1', revision: 0, scope: new URL(request.url()).searchParams.get('scope') ?? 'global', archived: false, limit: 100, truncated: false, threads: [] };
+    else if (path === '/api/settings/open-threads') {
+      if (request.method() === 'POST') {
+        const body = request.postDataJSON();
+        openWrites.push(body);
+        remember = body.enabled;
+      }
+      payload = { enabled: remember, warning: 'none' };
+    }
     else if (path === '/api/settings/data-retention') {
       if (request.method() === 'POST') { const body = request.postDataJSON(); writes.push(body); policy = { ...policy, ...body }; }
       payload = policy;
@@ -52,6 +62,14 @@ it.each([1280, 390])('updates independent periods, cleans expired data and fits 
     const records = page.getByLabel('Focus record retention', { exact: true });
     const attachments = page.getByLabel('Attachment retention', { exact: true });
     await records.waitFor();
+    const remembered = page.getByLabel('Keep open threads after restart', { exact: true });
+    await expect.poll(() => remembered.inputValue()).toBe('true');
+    await remembered.selectOption('false');
+    await expect.poll(() => openWrites).toEqual([{ enabled: false }]);
+    await remembered.selectOption('true');
+    await expect.poll(() => openWrites).toEqual([{ enabled: false }, { enabled: true }]);
+    const toggleBounds = await remembered.boundingBox();
+    expect(toggleBounds!.x + toggleBounds!.width).toBeLessThanOrEqual(width);
     await records.selectOption('7');
     await page.waitForFunction(() => !(document.querySelector('#retention-attachments_days') as HTMLSelectElement)?.disabled);
     await attachments.selectOption('90');

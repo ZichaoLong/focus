@@ -95,6 +95,7 @@ const wireSnapshot = {
   token_usage: null,
   token_usage_available: false,
   mutation_unknown: null,
+  resume_required: false,
   selection_scope: {
     writer_profile: { ...meta.writer_profile, selected_thread_id: 'thread-1' },
     scope_changed: false,

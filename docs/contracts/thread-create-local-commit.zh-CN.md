@@ -161,7 +161,7 @@ server 从该 UUID 派生 `focus-web:<UUID>` 用户消息 identity。没有 head
 
 成功返回新 thread id 与来源 id，前端刷新列表并通过正常打开路径选中新分支；若用户期间已导航，则不抢回页面。
 创建本身不改变浏览器 selection 或父线程 writer。新线程的 runtime lease、effective settings 与本地投影
-共用 `ThreadCreateTransaction`；Web 新建与 fork 的已知成功提交实例 browser-open 意图，持续保留订阅直到显式关闭或生命周期清理，不保留独立 fork owner。
+共用 `ThreadCreateTransaction`；Web 新建与 fork 的已知成功提交实例 browser-open 意图，按[实例保留设置](focus-web-wire.zh-CN.md#浏览器线程打开与关闭)保存打开 ID。当前连接持续保留订阅直到显式关闭或生命周期清理，不保留独立 fork owner。
 结果不明不自动重试、不封锁父线程；本地提交失败保留已知的新 id，提示从列表打开。
 
 所有浏览器独立列表（含 loaded 补充及归档）过滤 `ephemeral`；直接打开、fork 等 direct-target 操作也拒绝临时
@@ -175,7 +175,7 @@ Web fork 成功后最多追加一次 `thread/list` 检查：100 条、创建时�
 普通目录刷新保持原机制；刷新失败同样只进入该分支的运行详情。
 
 未命中时在新分支页使用 info 附注，固定文案为：
-“分支已创建，但本次未在全局列表中找到。发送一条消息通常会使它出现在列表中；若暂不继续对话，请保存线程 ID，以便关闭或重启后重新打开。”
+“分支已创建，但本次未在全局列表中找到。发送一条消息通常会使它出现在列表中。可保存线程 ID，便于关闭后重新打开。”
 提供“复制线程 ID”“知道了”。附注按 exact 新线程 ID 保留在当前 document 内存；不定时消失、不因导航重弹，
 关闭后删除。它不是持久线程目录，不承诺 F5 或重启后自动发现空 preview 分支。
 操作失败、结果不明仍使用错误或恢复提示；命名未确认和列表未命中不进入错误横幅。内部技术诊断沿用运行详情。

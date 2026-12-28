@@ -24,8 +24,8 @@ describe('ConversationPane attachment ownership', () => {
     const dock = source('../src/components/chat/ChatDock.vue');
     const composer = source('../src/components/chat/Composer.vue');
 
-    expect(app).toContain(':composer-ready="client.scopeReady.value"');
-    expect(app).toContain('if (!client.scopeReady.value) {');
+    expect(app).toContain(':composer-ready="client.scopeReady.value && !client.snapshot.value?.resume_required"');
+    expect(app).toContain('if (!client.scopeReady.value || client.snapshot.value?.resume_required) {');
     expect(app).toContain('payload.retain();');
     expect(app).toContain(':defer-submit-clear="true"');
     expect(pane.match(/:composer-ready="composerReady"/gu)).toHaveLength(2);
