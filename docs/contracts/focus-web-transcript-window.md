@@ -322,7 +322,7 @@ A pong on the current socket permits measuring its confirmed live window. After 
 authoritative reread, including one completed in the background. A full viewport needs no extra body read.
 Duplicate visibility and host signals share one allowance per background-to-foreground transition.
 Restore historical positions from their item anchor.
-While following a paginated transcript, refresh and fill use instant scroll positioning. Measuring rows during a live update, head confirmation or fill can temporarily shrink the scroll range.
+While following a paginated transcript, refresh and fill use instant scroll positioning. Measuring rows during a live update, head confirmation, fill or width change can temporarily shrink the scroll range.
 The reader stays at the end through that layout change, including when the position is clamped partway up and the original height returns before the scroll event. Actual scroll input takes over immediately.
 Parked instances make no fill requests. After rendering, normal and reading modes measure the gap
 from the end of all content, including activity and queued prompts, to the transcript viewport bottom. When the content

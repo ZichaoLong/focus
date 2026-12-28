@@ -872,7 +872,10 @@ function onPanesScroll(): void {
     // the old range before dispatching scroll. Input cancels queued follow
     // writes first. A pending layout frame also covers live head confirmation.
     const wasAtTail = Math.abs(lastScrollTop - lastFollowRange) <= 1;
-    const layoutFollowPending = props.continuousTranscript && wasAtTail && ordinaryFollowFrame.pending;
+    // Scroll can precede ResizeObserver. After successive width changes the
+    // last follow frame may still describe a wider, shorter transcript.
+    const layoutFollowPending = props.continuousTranscript
+      && (el.clientWidth !== lastObservedClientWidth || (wasAtTail && ordinaryFollowFrame.pending));
     const restoringTail = restore && !restore.signal.aborted && ((top <= 1 && wasAtTail)
       || stableFollowRaf || Math.abs(el.scrollHeight - el.clientHeight - lastFollowRange) > 1);
     if (following.value && (layoutFollowPending || restoringTail)) {

@@ -1103,6 +1103,40 @@ it('finds a virtualized paragraph and keeps search controls and results while re
   } finally { await page.close(); }
 }, 45_000);
 
+it('keeps the latest message links in view when rapid width changes clamp the scroll position', async () => {
+  const { page, errors } = await openPage(390, false, 'A short answer.');
+  try {
+    const pane = page.locator('.panes');
+    const links = page.locator(latestReply + ' .message-links');
+    await links.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const sizes = await pane.evaluate(async el => {
+      for (let i = 0; i < 8; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const start = el.scrollTop;
+      // Both width changes can land before the browser delivers the first scroll event.
+      el.style.width = '1280px';
+      const clamped = el.scrollTop;
+      el.style.width = '320px';
+      // Deliver scroll before ResizeObserver can schedule a follow frame.
+      el.dispatchEvent(new Event('scroll'));
+      return { start, clamped, end: el.scrollHeight - el.clientHeight };
+    });
+    expect(sizes.clamped).toBeLessThan(sizes.start - 1);
+    expect(sizes.end).toBeGreaterThan(sizes.clamped + 1);
+    await expect.poll(() => links.evaluate(el => {
+      const scroller = el.closest('.panes')!;
+      const viewport = scroller.getBoundingClientRect(), box = el.getBoundingClientRect();
+      return scroller.classList.contains('is-following') && box.top >= viewport.top && box.bottom <= viewport.bottom
+        && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1;
+    })).toBe(true);
+    await pane.hover();
+    await page.mouse.wheel(0, -180);
+    await page.locator('.panes:not(.is-following)').waitFor();
+    await expect.poll(() => pane.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(1);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 35_000);
+
 it('fits bilingual prompt and reply controls in both reading modes and respects independent preferences', async () => {
   const { page, errors } = await openPage(390, false, 'A short answer.');
   try {
