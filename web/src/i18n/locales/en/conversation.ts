@@ -26,7 +26,6 @@ export default {
   missingAnswer: 'No confirmed final reply yet',
   jumpScanning: 'Looking up messages · {count} checked',
   jumpFailed: 'Could not locate that message. Try again.',
-  jumpBack: 'Return to reading position',
   jumpCancel: 'Cancel',
   replyStart: 'Read from start',
   replyEnd: 'End of reply',

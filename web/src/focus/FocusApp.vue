@@ -3,7 +3,6 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provi
 import { useI18n } from 'vue-i18n';
 import Sidebar from '../components/Sidebar.vue';
 import ResizeHandle from '../components/ResizeHandle.vue';
-import type { ReadingPosition } from '../components/chat/messageJumps';
 import type { ConversationSearchInput } from './client-state/thread-inspection';
 import SearchReadingBar from './SearchReadingBar.vue';
 import ConversationPane from '../components/chat/ConversationPane.vue';
@@ -652,7 +651,6 @@ function resolveConversationTocTarget(turnId: string): Promise<boolean> {
 }
 
 const selectedHit = shallowRef<FocusConversationSearchOccurrence>();
-const searchOrigin = shallowRef<ReadingPosition>();
 const searchPage = client.conversationSearchPage;
 const selectedIndex = computed(() => selectedHit.value ? searchPage.value?.occurrences.indexOf(selectedHit.value) ?? -1 : -1);
 const searchView = computed(() => ({
@@ -664,7 +662,6 @@ const searchView = computed(() => ({
 }));
 function resetHit() {
   selectedHit.value = undefined;
-  searchOrigin.value = undefined;
   conversationPaneRef.value?.clearSearchHit();
 }
 watch(client.conversationSearchInput, input => { if (!input) resetHit(); }, { flush: 'sync' });
@@ -676,7 +673,6 @@ function searchConversation(input: ConversationSearchInput): void {
 async function selectConversationSearchOccurrence(occurrence: FocusConversationSearchOccurrence) {
   const pane = conversationPaneRef.value;
   if (!pane || !searchPage.value?.occurrences.includes(occurrence)) return;
-  searchOrigin.value ??= pane.readingPosition();
   // Dismiss only the panel. Keep the bounded search session while reading.
   detailSelection.value = null;
   selectedHit.value = occurrence;
@@ -684,7 +680,7 @@ async function selectConversationSearchOccurrence(occurrence: FocusConversationS
   if (pane !== conversationPaneRef.value || selectedHit.value !== occurrence || detailSelection.value) return;
   const id = occurrence.turn_id + ':item:' + occurrence.item_id + ':0';
   const installed = await pane.jumpToMessage({ id, rawTurnId: occurrence.turn_id, itemId: occurrence.item_id },
-    undefined, undefined, { hit: occurrence, resolve: () => client.resolveConversationSearchOccurrence(occurrence),
+    undefined, { hit: occurrence, resolve: () => client.resolveConversationSearchOccurrence(occurrence),
       cancel: client.cancelSearchNavigation });
   if (!installed && pane.messageJumpFailed && selectedHit.value === occurrence && !detailSelection.value) openConversationSearch();
 }
@@ -704,13 +700,6 @@ async function stepSearch(amount: -1 | 1) {
   }
   if (hit) await selectConversationSearchOccurrence(hit);
   else openConversationSearch();
-}
-
-async function returnFromSearch() {
-  const target = searchOrigin.value;
-  closeDetail();
-  await nextTick();
-  if (target) await conversationPaneRef.value?.jumpToMessage(target, undefined, target.anchor);
 }
 
 function openMedia(media: ToolMedia): void {
@@ -1343,10 +1332,10 @@ onUnmounted(() => {
         >
           <template #searchBar>
             <SearchReadingBar v-if="selectedHit && !detailTarget" :occurrence="selectedHit"
-              :previous="selectedIndex > 0 || searchView.previous" :can-return="!!searchOrigin"
+              :previous="selectedIndex > 0 || searchView.previous"
               :next="selectedIndex + 1 < (searchPage?.occurrences.length ?? 0) || !!searchPage?.next_cursor"
               :loading="client.conversationSearchLoading.value" @pause="client.pauseSearch"
-              @step="stepSearch" @results="openConversationSearch" @back="returnFromSearch" @exit="closeDetail" />
+              @step="stepSearch" @results="openConversationSearch" @exit="closeDetail" />
           </template>
         </ConversationPane>
       </main>

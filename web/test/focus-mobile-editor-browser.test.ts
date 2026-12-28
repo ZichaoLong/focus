@@ -1019,7 +1019,7 @@ it('docks the same editor by available conversation width and remembers the requ
   } finally { await page.close(); }
 }, 60_000);
 
-it('resolves cross-page jumps and returns without changing a draft', async () => {
+it('resolves cross-page jumps without leaving a return bar or changing a draft', async () => {
   const { page, errors, submitted } = await openPage(390, false, 'The newest answer.');
   const old = { id: 'old:item:q:0', role: 'user', no: 0, text: 'Far earlier question', rawTurnId: 'old', itemId: 'q' };
   const last = { id: 'turn-1:item:item-38:0', role: 'user', no: 0, text: 'Inspect the latest table', rawTurnId: 'turn-1', itemId: 'item-38' };
@@ -1029,7 +1029,7 @@ it('resolves cross-page jumps and returns without changing a draft', async () =>
       const q = new URL(route.request().url()).searchParams;
       const action = q.get('action');
       const turns = action === 'nearby_prompts' ? q.get('direction') === 'asc' ? [last] : [old]
-        : action === 'previous_prompt' ? [old] : [last];
+        : action === 'previous_prompt' ? [old] : action === 'final_answer' ? [] : [last];
       return route.fulfill({ json: { ...coords, action, turns, scanned: 41, next_cursor: null, cursor: null,
         turn_id: q.get('turn_id'), item_id: q.get('item_id') } });
     });
@@ -1037,16 +1037,27 @@ it('resolves cross-page jumps and returns without changing a draft', async () =>
       ? route.fulfill({ json: { ...coords, turn_id: 'old', view: 'transcript', target_pending: false,
         turns: [old], older_cursor: null, newer_cursor: 'newer', full_text: null } }) : route.fallback());
     await page.locator('textarea:visible').fill('keep this');
+    const pane = page.locator('.panes');
+    const height = await pane.evaluate(el => el.clientHeight);
     await page.locator(latestReply).getByRole('button', { name: 'Back to prompt' }).click();
     await page.locator('[data-turn-id="turn-1:item:item-38:0"]').getByRole('button', { name: 'Previous prompt' }).click();
     await page.getByText('Far earlier question').waitFor();
+    expect(await page.getByRole('button', { name: 'Return to reading position' }).count()).toBe(0);
+    await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBe(height);
     await page.getByRole('button', { name: 'Prompt history', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Prompt history' });
     await dialog.locator('[aria-current=location]').waitFor();
     expect(await dialog.getByRole('button', { name: 'Near this position' }).getAttribute('aria-pressed')).toBe('true');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Return to reading position' }).click();
+    const question = page.locator('[data-turn-id="old:item:q:0"]');
+    await question.getByRole('button', { name: 'Final reply' }).click();
+    const status = page.locator('.message-jump-status');
+    await status.getByText('No confirmed final reply yet').waitFor();
+    await status.getByRole('button', { name: 'Close' }).click();
+    await status.waitFor({ state: 'detached' });
+    await question.getByRole('button', { name: 'Next prompt' }).click();
     await page.getByText('The newest answer.').waitFor();
+    await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBe(height);
     expect(await page.locator('textarea:visible').inputValue()).toBe('keep this');
     expect(errors).toEqual([]);
     expect(submitted).toEqual([]);
@@ -1076,6 +1087,7 @@ it('finds a virtualized paragraph and keeps search controls and results while re
     await panel.getByRole('button', { name: 'Search', exact: true }).click();
     await panel.locator('.conversation-search-result').first().click();
     await expect.poll(() => visibleText(page, latestReply + ' p', 'fiveNeedle'), { timeout: 7000 }).toBe(true);
+    expect(await page.getByRole('button', { name: 'Return to reading position' }).count()).toBe(0);
     await page.getByRole('button', { name: 'Next match' }).click();
     await expect.poll(() => visibleText(page, latestReply + ' p', 'sixNeedle'), { timeout: 7000 }).toBe(true);
     await expect.poll(() => page.evaluate(() => {
@@ -1161,6 +1173,7 @@ it('reaches either end of a long reply without headings and jumps between that r
     await tail.click();
     await dialog.getByRole('button', { name: 'Read from start' }).click();
     await expect.poll(() => visibleText(page, latestReply + ' p', 'Plain line 0.')).toBe(true);
+    expect(await page.getByRole('button', { name: 'Return to reading position' }).count()).toBe(0);
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 40_000);
@@ -1198,11 +1211,12 @@ it('cancels a pending time-only prompt search landing on exit', async () => {
     const locate = page.waitForRequest('**/transcript?*turn_id=old*');
     await panel.locator('.conversation-search-result').click();
     const pending = await locate;
+    await page.locator('.message-jump-status').getByRole('button', { name: 'Cancel' }).waitFor();
     const aborted = page.waitForEvent('requestfailed', req => req === pending);
     await page.getByRole('button', { name: 'Exit search' }).click();
     release();
     await aborted;
-    await page.locator('.search-reading-bar, .reading-return').waitFor({ state: 'hidden' });
+    await page.locator('.search-reading-bar, .message-jump-status').waitFor({ state: 'hidden' });
     expect(await page.locator('[data-turn-id="old:item:q:0"]').count()).toBe(0);
     expect(await page.locator(latestReply).isVisible()).toBe(true);
     expect(errors).toEqual([]);

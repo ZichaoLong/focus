@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { threadReading, saveReadingBookmark } from './readingBookmark';
 import { useMessageJumps } from './messageJumps';
-import ReadingReturn from './ReadingReturn.vue';
+import MessageJumpStatus from './MessageJumpStatus.vue';
 import type { MessageAccess } from '../../focus/messageAccess';
 import { provideReplyNavigation } from './replyNavigation';
 import ReplyOutline from './ReplyOutline.vue';
@@ -570,7 +570,6 @@ const replyNavigation = provideReplyNavigation(panesRef, following, replyTopInse
     anchor.node = target;
     anchor.nodeOffset = inset;
   }
-  jumps.remember();
   beginLanding(pane, anchor, target === 'end');
 });
 const chatLayout = ref<HTMLElement | null>(null);
@@ -1259,10 +1258,7 @@ const promptNavigation = createPromptNavigationIntent<
 
 async function scrollToTurn(turnId: string): Promise<boolean> {
   historyAutoLoadArmed.value = false;
-  const before = jumps.position();
-  const installed = await promptNavigation.navigate(turnId);
-  if (installed && before) jumps.remember(before);
-  return installed;
+  return promptNavigation.navigate(turnId);
 }
 
 /** Scroll an already-installed history result without invoking Prompt lookup. */
@@ -2016,7 +2012,6 @@ defineExpose({
   openPromptHistory,
   prepareTimelineMutation: followAfterUserAction,
   scrollToRenderedTurn,
-  readingPosition: jumps.position,
   jumpToMessage: jumps.jump,
   cancelSearchJump: jumps.cancelSearch,
   clearSearchHit() {
@@ -2097,7 +2092,7 @@ defineExpose({
     />
 
     <slot v-if="!mobileEditorExpanded" name="searchBar" />
-    <ReadingReturn v-if="!mobileEditorExpanded" />
+    <MessageJumpStatus v-if="!mobileEditorExpanded" />
     <div ref="chatLayout" class="chat-layout">
       <div
         :ref="bindChatPane"
@@ -2422,8 +2417,8 @@ defineExpose({
 }
 
 .conversation-actions { display: contents; }
-.con:has(.reading-return, .search-reading-bar) :deep(.toc-compact-trigger) { margin-top: 40px; }
-.con:has(.reading-return):has(.search-reading-bar) :deep(.toc-compact-trigger) { margin-top: 76px; }
+.con:has(.message-jump-status, .search-reading-bar) :deep(.toc-compact-trigger) { margin-top: 40px; }
+.con:has(.message-jump-status):has(.search-reading-bar) :deep(.toc-compact-trigger) { margin-top: 76px; }
 :global(::highlight(focus-search-hit)) { color: var(--color-text); background: var(--color-accent-soft); }
 /* Keep controls outside the measured transcript so its end marker still
    represents the visible tail during live updates and host resume. */

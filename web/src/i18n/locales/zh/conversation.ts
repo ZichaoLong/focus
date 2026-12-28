@@ -26,7 +26,6 @@ export default {
   missingAnswer: '本轮暂无已确认的最终回复',
   jumpScanning: '正在定位，已检查 {count} 条',
   jumpFailed: '无法定位这条消息，请重试',
-  jumpBack: '返回阅读位置',
   jumpCancel: '取消',
   replyStart: '从头阅读',
   replyEnd: '本条回复末尾',

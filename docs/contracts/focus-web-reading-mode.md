@@ -29,8 +29,8 @@ consume it when the selected conversation becomes eligible for reading mode.
 
 Search uses the client's calendar. The last 7 and 30 days include today. A custom end includes the
 whole day or the specified minute. Either endpoint alone is valid. Paging retains the original bounds.
-Opening a hit retains one page, filters, selection and the original reading position. The temporary bar
-moves between matches, returns to results or the original position, and exits. Unambiguous text reuses
+Opening a hit retains one page, filters and the selection. The temporary bar lets readers move
+between matches, return to results or exit search. Unambiguous text reuses
 the existing chunk and node landing and gets a CSS Highlight where supported. Ambiguous or transformed
 text falls back to the exact message with its excerpt. Bookmarks never contain search terms, hits or highlights.
 

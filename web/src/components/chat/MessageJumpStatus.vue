@@ -5,25 +5,24 @@ import Icon from '../ui/Icon.vue';
 import { messageJumpsKey } from './messageJumps';
 
 const { t } = useI18n();
-const { pending, scanned, issue, previous, back, clear, cancel } = inject(messageJumpsKey)!;
+const { showProgress, scanned, issue, cancel } = inject(messageJumpsKey)!;
 </script>
 
 <template>
-  <div v-if="pending || issue || previous" class="reading-return">
-    <template v-if="pending">
+  <div v-if="showProgress || issue" class="message-jump-status">
+    <template v-if="showProgress">
       <span role="status">{{ t('conversation.jumpScanning', { count: scanned }) }}</span>
       <button type="button" @click="cancel">{{ t('conversation.jumpCancel') }}</button>
     </template>
     <template v-else>
-      <span v-if="issue" role="status">{{ t('conversation.' + issue) }}</span>
-      <button v-else type="button" @click="back"><Icon name="undo" size="sm" />{{ t('conversation.jumpBack') }}</button>
-      <button type="button" :aria-label="t('thinking.close')" @click="issue ? issue = '' : clear()"><Icon name="close" /></button>
+      <span role="status">{{ t('conversation.' + issue) }}</span>
+      <button type="button" :aria-label="t('thinking.close')" @click="issue = ''"><Icon name="close" /></button>
     </template>
   </div>
 </template>
 
 <style scoped>
-.reading-return {
+.message-jump-status {
   flex: none;
   display: flex;
   align-items: center;

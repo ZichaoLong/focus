@@ -214,8 +214,9 @@ prompt and up to ten on each side, pages both ways and evicts at the other end b
 from recent prompts and preferred in historical views. Show known submission or recorded times.
 If the default nearby view has no usable anchor or fails to load, show recent prompts. A manual
 switch to the nearby directory supports retry.
-Jumps reuse loaded rows or replace the same transcript window and retain one return anchor. Gestures,
-new jumps and identity changes supersede old requests. Long prompts and long replies without headings
+Jumps reuse loaded rows or replace the same transcript window. Successful jumps leave no return bar.
+Slow lookups show progress and a cancel button. Failures show a dismissible message.
+Gestures, new jumps and identity changes supersede old requests. Long prompts and long replies without headings
 share the floating start/end control. Cross-message lookups require reliable online paginated records.
 
 Every settled, nonempty assistant text reply offers “Read from start” in its footer. This jumps

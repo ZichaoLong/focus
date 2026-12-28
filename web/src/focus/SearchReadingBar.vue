@@ -7,9 +7,9 @@ import { computed } from 'vue';
 
 const props = defineProps<{
   occurrence: FocusConversationSearchOccurrence;
-  previous: boolean; next: boolean; loading: boolean; canReturn: boolean;
+  previous: boolean; next: boolean; loading: boolean;
 }>();
-const emit = defineEmits<{ step: [amount: -1 | 1]; results: []; exit: []; back: []; pause: [] }>();
+const emit = defineEmits<{ step: [amount: -1 | 1]; results: []; exit: []; pause: [] }>();
 const { t } = useI18n();
 const text = computed(() => splitConversationSearchSnippet(props.occurrence));
 </script>
@@ -31,9 +31,6 @@ const text = computed(() => splitConversationSearchSnippet(props.occurrence));
       </button>
     </template>
     <button type="button" :aria-label="t('focus.searchResults')" :title="t('focus.searchResults')" @click="emit('results')"><Icon name="list" /></button>
-    <button v-if="canReturn" type="button" :aria-label="t('conversation.jumpBack')" :title="t('conversation.jumpBack')" @click="emit('back')">
-      <Icon name="undo" />
-    </button>
     <button type="button" :aria-label="t('focus.exitSearch')" :title="t('focus.exitSearch')" @click="emit('exit')"><Icon name="close" /></button>
   </div>
 </template>
