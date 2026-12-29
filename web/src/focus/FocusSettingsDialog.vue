@@ -80,7 +80,6 @@ const emit = defineEmits<{
   setPermissionsProfile: [value: string];
   refreshArchived: [];
   unarchive: [threadId: string];
-  deleteThread: [threadId: string, confirmation: string];
   refreshBackendReset: [];
   confirmBackendReset: [preview: FocusBackendResetPreview];
   refreshUpdate: [];
@@ -216,7 +215,8 @@ function setComposerSendShortcut(value: string): void {
   <Dialog
     :open="open"
     title="Focus Web"
-    :size="section === 'archived' ? 'lg' : 'md'"
+    size="lg"
+    height="fixed"
     :description="t('focus.settingsDescription')"
     @update:open="emit('update:open', $event)"
   >
@@ -234,7 +234,7 @@ function setComposerSendShortcut(value: string): void {
         @update:model-value="setSection"
       />
 
-      <template v-if="section === 'preferences'">
+      <div v-if="section === 'preferences'" class="preferences-panel">
         <section class="settings-row">
           <div>
             <div class="settings-label">{{ t('focus.theme') }}</div>
@@ -408,7 +408,7 @@ function setComposerSendShortcut(value: string): void {
         </section>
         <div class="next-turn-note">{{ t('focus.nextTurnSettings') }}</div>
         <FocusDataRetentionSettings v-if="dataRetention" :owner="dataRetention" />
-      </template>
+      </div>
 
       <FocusArchivedThreads
         v-else-if="section === 'archived'"
@@ -421,7 +421,6 @@ function setComposerSendShortcut(value: string): void {
         :connection="connection"
         @refresh-archived="emit('refreshArchived')"
         @unarchive="emit('unarchive', $event)"
-        @delete-thread="(id, confirmation) => emit('deleteThread', id, confirmation)"
       />
 
       <section v-else-if="section === 'updates'" class="about-panel">
@@ -762,11 +761,20 @@ function setComposerSendShortcut(value: string): void {
 .server-identity summary { cursor: pointer; padding: 10px 0; }
 .server-identity article { margin-top: 8px; }
 .settings-list {
+  height: 100%;
+}
+.settings-list,
+.preferences-panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
+.preferences-panel,
+.danger-panel {
+  overflow-y: auto;
+}
 .settings-sections {
+  flex: none;
   width: 100%;
 }
 .settings-sections :deep(.ui-seg__item) {
@@ -977,6 +985,11 @@ function setComposerSendShortcut(value: string): void {
   text-align: center;
 }
 @media (max-width: 640px) {
+  .settings-sections :deep(.ui-seg__item) {
+    padding-inline: 2px;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
   .settings-row {
     align-items: flex-start;
     flex-direction: column;

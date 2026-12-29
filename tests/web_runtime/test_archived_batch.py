@@ -57,9 +57,38 @@ class ArchivedBatchTests(WebRuntimeControllerHarness):
         with self.assertRaises(WebRuntimeError):
             self.controller.step_archived_batch("tab-1", **first)
         with self.assertRaises(WebRuntimeError):
-            self.plan(("a",))
+            self.plan(())
         with self.assertRaises(WebRuntimeError):
             self.controller.delete_thread("tab-1", "a", confirmation="删除 2 项")
+
+    def test_single_delete_checks_frozen_target_and_confirmation_then_consumes_token(self):
+        for target, phrase in (("a", "删除 1 项"), ("b", "Delete 1 thread")):
+            with self.subTest(target=target):
+                reads = list(self.fake.reads)
+                deleted = list(self.fake.deleted)
+                first = self.plan((target,))
+                self.assertEqual(self.fake.reads, reads)
+                for wrong in ("", target, "删除 2 项", "Delete 1 threads", "Delete 2 threads"):
+                    with self.assertRaises(WebRuntimeError) as error:
+                        self.controller.step_archived_batch("tab-1", **(first | {"confirmation": wrong}))
+                    self.assertEqual(error.exception.code, "delete_confirmation_required")
+                with self.assertRaises(WebRuntimeError):
+                    self.controller.step_archived_batch("tab-1", **(first | {"thread_id": "c"}))
+                self.assertEqual(self.fake.deleted, deleted)
+                step = first | {"confirmation": phrase}
+                self.assertEqual([r["status"] for r in self.run_steps(step)], ["success"])
+                with self.assertRaises(WebRuntimeError):
+                    self.controller.step_archived_batch("tab-1", **step)
+                self.assertEqual(self.fake.deleted, [*deleted, target])
+
+    def test_single_delete_rechecks_archive_and_keeps_direct_delete_confirmation_separate(self):
+        with self.assertRaises(WebRuntimeError) as error:
+            self.controller.delete_thread("tab-1", "a", confirmation="删除 1 项")
+        self.assertEqual(error.exception.code, "delete_confirmation_required")
+        first = self.plan(("a",))
+        self.fake.extra_summaries[0].path = "/home/test/.codex/sessions/a.jsonl"
+        self.assertEqual([r["status"] for r in self.run_steps(first)], ["skipped"])
+        self.assertEqual(self.fake.deleted, [])
 
     def test_lost_hints_multiple_passes_no_progress_external_dependencies_and_warning(self):
         attempts = []

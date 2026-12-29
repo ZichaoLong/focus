@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Dialog from '../components/ui/Dialog.vue';
 import Button from '../components/ui/Button.vue';
@@ -19,19 +19,33 @@ const props = defineProps<{
 const emit = defineEmits<{
   refreshArchived: [];
   unarchive: [threadId: string];
-  deleteThread: [threadId: string, confirmation: string];
 }>();
 const { t } = useI18n();
-const deleteTarget = ref('');
-const deleteConfirmation = ref('');
 const { progress, busy, selected } = props.archivedBatch;
-const panel = ref<HTMLElement>();
 const batchConfirmation = ref('');
 const confirming = computed(() => progress.value?.phase === 'confirming');
-const phrase = computed(() => t('focus.batchPhrase', { count: progress.value?.items.length ?? 0 }));
+const count = computed(() => progress.value?.items.length ?? 0);
+const phrase = computed(() => t('focus.batchPhrase', { count: count.value }));
+const warning = computed(() => count.value > 1
+  ? [t('focus.batchDeleteWarning'), t('focus.batchStopWarning')].join(' ')
+  : t('focus.batchDeleteWarning'));
 const selectable = computed(() => props.archivedThreads.filter(canSelect));
 const selection = computed(() => selectable.value.filter(thread => selected.value.has(thread.id)));
 const allSelected = computed(() => selection.value.length > 0 && selection.value.length === selectable.value.length);
+const reviewMatches = computed(() => {
+  const review = progress.value;
+  if (review?.phase !== 'confirming') return false;
+  // A row action leaves the checkboxes untouched. A checked selection must still match exactly.
+  const checked = selected.value;
+  if (checked.size && checked.size !== review.items.length) return false;
+  const current = new Map(selectable.value.map(thread => [thread.id, thread]));
+  return review.items.every(item => {
+    const thread = current.get(item.id);
+    return (!checked.size || checked.has(item.id)) && thread && canDelete(thread)
+      && thread.title === item.title && thread.cwd === item.cwd;
+  });
+});
+const canConfirm = computed(() => reviewMatches.value && batchConfirmation.value.trim() === phrase.value);
 const counts = computed(() => {
   const values = { pending: 0, success: 0, failed: 0, blocked: 0, skipped: 0, unknown: 0 };
   for (const item of progress.value?.items ?? []) values[item.status]++;
@@ -46,30 +60,16 @@ function canSelect(thread: FocusThreadSummary): boolean {
 
 function toggleAll(): void {
   if (busy.value || props.archivedLoading) return;
-  cancelDelete();
   selected.value = new Set(allSelected.value ? [] : selectable.value.map(t => t.id));
 }
 
-function clearSelection(): void {
-  cancelDelete();
-  selected.value.clear();
-}
-
-function begin(operation: ArchivedBatchOperation): void {
-  const targets = selection.value;
-  if (busy.value || props.archivedLoading || !targets.length) return;
-  cancelDelete();
-  if (operation === 'delete' && targets.length === 1) {
-    requestDelete(targets[0]!);
-    return;
-  }
-  void props.archivedBatch.start(operation, targets);
+function begin(operation: ArchivedBatchOperation, row?: FocusThreadSummary): void {
+  if (busy.value || props.archivedLoading || (row && (!canSelect(row) || selected.value.size))) return;
+  void props.archivedBatch.start(operation, row ? [row] : selection.value);
 }
 
 function confirmBatch(): void {
-  if (confirming.value && batchConfirmation.value.trim() === phrase.value) {
-    void props.archivedBatch.confirm(batchConfirmation.value.trim());
-  }
+  if (canConfirm.value) void props.archivedBatch.confirm(batchConfirmation.value.trim());
 }
 
 function stopActiveBatch(): void {
@@ -78,24 +78,18 @@ function stopActiveBatch(): void {
 
 onBeforeUnmount(() => {
   stopActiveBatch();
-  if (!progress.value) clearSelection();
+  if (!progress.value) selected.value.clear();
 });
 watch(() => props.connection, value => {
-  if (value !== 'connected') {
-    cancelDelete();
-    stopActiveBatch();
-  }
+  if (value !== 'connected') stopActiveBatch();
 }, { flush: 'sync' });
 watch(confirming, () => { batchConfirmation.value = ''; });
 watch(() => props.archivedThreads, threads => {
   const visible = new Set(threads.map(t => t.id));
   for (const id of selected.value) if (!visible.has(id)) selected.value.delete(id);
-  if (!visible.has(deleteTarget.value)) cancelDelete();
 }, { immediate: true });
-watch([confirming, selection], () => {
-  if (!confirming.value) return;
-  const allowed = new Set(selection.value.filter(canDelete).map(t => t.id));
-  if (progress.value?.items.some(item => !allowed.has(item.id))) props.archivedBatch.stop();
+watch([confirming, reviewMatches], () => {
+  if (confirming.value && !reviewMatches.value) props.archivedBatch.stop();
 });
 
 function canUnarchive(thread: FocusThreadSummary): boolean {
@@ -106,29 +100,10 @@ function canDelete(thread: FocusThreadSummary): boolean {
   return props.connection === 'connected' && thread.action_capabilities?.delete === true;
 }
 
-function requestDelete(thread: FocusThreadSummary): void {
-  if (busy.value || !canDelete(thread) || !props.archivedBatch.available(thread.id)) return;
-  deleteTarget.value = thread.id;
-  deleteConfirmation.value = '';
-  void nextTick(() => panel.value?.querySelector<HTMLInputElement>('.delete-confirm input')?.focus());
-}
-
-function cancelDelete(): void {
-  deleteTarget.value = '';
-  deleteConfirmation.value = '';
-}
-
-function confirmDelete(): void {
-  if (!deleteTarget.value || deleteConfirmation.value.trim() !== deleteTarget.value) return;
-  const target = props.archivedThreads.find((thread) => thread.id === deleteTarget.value);
-  if (busy.value || !target || !canDelete(target) || !props.archivedBatch.available(target.id)) return;
-  emit('deleteThread', deleteTarget.value, deleteConfirmation.value.trim());
-}
-
 </script>
 
 <template>
-  <section ref="panel" class="archived-panel">
+  <section class="archived-panel">
     <div class="archived-heading">
       <div>
         <div class="settings-label">{{ t('focus.archived') }}</div>
@@ -183,7 +158,7 @@ function confirmDelete(): void {
           {{ t('focus.batchAll') }}
         </label>
         <span>{{ t('focus.batchSelected', { count: selection.length }) }}</span>
-        <Button v-if="selected.size" size="sm" variant="ghost" @click="clearSelection">
+        <Button v-if="selected.size" size="sm" variant="ghost" @click="selected.clear()">
           {{ t('focus.batchClear') }}
         </Button>
       </div>
@@ -202,7 +177,7 @@ function confirmDelete(): void {
         <div class="archived-identity">
           <input :id="'archive-select-' + thread.id" v-model="selected" type="checkbox" :value="thread.id"
             :aria-label="t('focus.batchSelect', { title: thread.title })"
-            :disabled="busy || archivedLoading || !canSelect(thread)" @change="cancelDelete" />
+            :disabled="busy || archivedLoading || !canSelect(thread)" />
           <div class="archived-meta">
             <label :for="'archive-select-' + thread.id" :title="thread.title"><strong>{{ thread.title }}</strong></label>
             <span>{{ thread.cwd }}</span>
@@ -210,7 +185,7 @@ function confirmDelete(): void {
           </div>
         </div>
         <div
-          v-if="!busy && !selected.size && deleteTarget !== thread.id && (canSelect(thread) || lifecycleBusyByThread[thread.id])"
+          v-if="!busy && !selected.size && (canSelect(thread) || lifecycleBusyByThread[thread.id])"
           class="archived-actions"
         >
           <Button
@@ -222,39 +197,21 @@ function confirmDelete(): void {
           >
             {{ t('focus.unarchive') }}
           </Button>
-          <Button v-if="canDelete(thread)" size="sm" variant="danger-soft" :disabled="!canSelect(thread)" @click="requestDelete(thread)">
+          <Button v-if="canDelete(thread)" size="sm" variant="danger-soft" :disabled="archivedLoading || !canSelect(thread)"
+            @click="begin('delete', thread)">
             {{ t('focus.deletePermanently') }}
           </Button>
         </div>
-        <form v-else-if="!busy && deleteTarget === thread.id && canDelete(thread)" class="delete-confirm" @submit.prevent="confirmDelete">
-          <label>
-            <span>{{ t('focus.deleteConfirmLabel') }}</span>
-            <input v-model="deleteConfirmation" type="text" autocomplete="off" />
-          </label>
-          <div>
-            <Button type="button" size="sm" variant="secondary" @click="cancelDelete">
-              {{ t('focus.cancel') }}
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              variant="danger"
-              :loading="!!lifecycleBusyByThread[thread.id]"
-              :disabled="deleteConfirmation.trim() !== thread.id"
-            >
-              {{ t('focus.deleteConfirm') }}
-            </Button>
-          </div>
-        </form>
       </article>
     </div>
   </section>
 
-  <Dialog :open="confirming" :title="t('focus.batchDeleteTitle', { count: progress?.items.length ?? 0 })"
-    :description="t('focus.batchDeleteWarning')" initial-focus=".batch-cancel" @close="archivedBatch.stop">
+  <Dialog :open="confirming" :title="t('focus.batchDeleteTitle', { count })"
+    :description="warning" initial-focus=".batch-cancel" @close="archivedBatch.stop">
     <div class="batch-items">
       <div v-for="item in progress?.items" :key="item.id">
         <strong>{{ item.title }}</strong>
+        <span v-if="item.cwd" class="batch-cwd">{{ item.cwd }}</span>
         <code>{{ item.id }}</code>
       </div>
     </div>
@@ -267,7 +224,7 @@ function confirmDelete(): void {
         <Button class="batch-cancel" size="sm" variant="secondary" @click="archivedBatch.stop">
           {{ t('focus.cancel') }}
         </Button>
-        <Button type="submit" size="sm" variant="danger" :disabled="batchConfirmation.trim() !== phrase">
+        <Button type="submit" size="sm" variant="danger" :disabled="!canConfirm">
           {{ t('focus.deletePermanently') }}
         </Button>
       </div>
@@ -294,7 +251,7 @@ function confirmDelete(): void {
 .batch-items { max-height: min(32vh, 300px); overflow: auto; font-size: var(--text-sm); margin-bottom: var(--space-3); }
 .batch-items > div { padding: var(--space-2) 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--color-line); }
 .batch-items code, .batch-items span { display: block; font-size: var(--text-xs); }
-.batch-items code { color: var(--color-text-muted); user-select: text; }
+.batch-items code, .batch-cwd { color: var(--color-text-muted); user-select: text; }
 .archived-identity { min-width: 0; flex: 1; }
 input[type=checkbox] { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--color-accent); cursor: pointer; }
 input[type=checkbox]:disabled { cursor: default; }
@@ -308,7 +265,7 @@ input[type=checkbox]:disabled { cursor: default; }
 }
 .archived-panel,
 .archived-list { gap: var(--space-3); }
-.archived-panel { container-type: inline-size; }
+.archived-panel { container-type: inline-size; overflow-y: auto; }
 .archived-heading,
 .archived-row,
 .archived-actions,
@@ -319,6 +276,7 @@ input[type=checkbox]:disabled { cursor: default; }
 .archived-heading,
 .archived-row { justify-content: space-between; gap: var(--space-4); }
 .archived-list {
+  min-height: min(120px, 30vh);
   max-height: min(52vh, 520px);
   overflow-y: auto;
 }
@@ -352,7 +310,8 @@ input[type=checkbox]:disabled { cursor: default; }
 .archived-actions,
 .delete-confirm > div { gap: var(--space-2); }
 .archived-actions { flex: none; flex-wrap: wrap; }
-.delete-confirm { flex: 1; max-width: 420px; gap: var(--space-2); }
+.delete-confirm { gap: var(--space-2); }
+.delete-confirm > div { justify-content: flex-end; }
 .delete-confirm label { gap: var(--space-1); }
 .delete-confirm input {
   width: 100%;
@@ -380,13 +339,6 @@ input[type=checkbox]:disabled { cursor: default; }
     align-items: stretch;
     flex-direction: column;
   }
-  .archived-actions,
-  .delete-confirm > div {
-    justify-content: flex-end;
-  }
-  .delete-confirm {
-    width: 100%;
-    max-width: none;
-  }
+  .archived-actions { justify-content: flex-end; }
 }
 </style>

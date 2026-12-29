@@ -175,6 +175,7 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 - v46 增加已归档线程的批量准备和逐项执行接口。服务与浏览器资源须同版本部署。
 - v47 增加消息定位、附近 Prompt 和按类型与时间搜索。服务与浏览器资源须同版本部署。
 - v48 新增实例打开列表的保留设置与线程快照布尔字段 `resume_required`。服务与浏览器资源须同版本部署。
+- v49 允许归档删除计划只包含一条线程。设置中的永久删除统一按所选数量确认。服务与浏览器资源须同版本部署。
 
 ## 4. Endpoint 与 event admission
 
@@ -328,18 +329,22 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 
 ### 已归档线程批量操作
 
-设置中的全选只覆盖当前列表里可操作的线程。刷新不会自动勾选新出现的线程。单条永久删除仍要求输入完整
-线程 ID。批量永久删除会列出每个标题和完整 ID，并提示 Codex 可能一并删除所选根线程的
+设置中的全选只覆盖当前列表里可操作的线程。刷新不会自动勾选新出现的线程。行内永久删除与勾选一条或多条
+后的永久删除使用同一份删除计划和确认弹窗。弹窗默认聚焦取消按钮，逐项展示标题、工作目录和完整 ID，
+并提示操作无法撤销，Codex 可能一并删除所选根线程的
 [`ThreadSpawn` 子树](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/request_processors/thread_delete.rs#L69-L118)。
+确认前若目标消失、失去删除权限或标题、工作目录发生变化，浏览器关闭弹窗，用户须重新核对。
+独立的 `DELETE /api/threads/{thread_id}` 仍要求完整 ID，归档面板不调用该接口。
 普通分支和附属线程须单独勾选。批量操作逐项生效，停止或关闭面板会等待在途项结束，不发下一项，也不会撤销已完成的操作。
 
 - 两个 POST 都要求有效会话、CSRF 和当前已连接的浏览器文档，响应均禁止缓存。
   `/api/archived-batch` 仅准备，不续期会话。请求恰含 `{operation, thread_ids}`，ID 唯一且总数不超过列表上限。
-  `unarchive` 至少一项，`delete` 至少两项。响应为 `{operation, thread_ids, token}`。
-  删除前以最多 5 秒的预算通过 `thread/read` 读取摘要，按所选集合内的 `forkedFromId` 提示尽量先处理分支。
+  `unarchive` 和 `delete` 均至少一项。响应为 `{operation, thread_ids, token}`。
+  删除多项时以最多 5 秒的预算通过 `thread/read` 读取摘要，按所选集合内的 `forkedFromId` 提示尽量先处理分支。
   提示缺失或形成环时仍保留全部勾选项。浏览器核对集合完全一致后才能继续。
 - `/api/archived-batch/step` 按普通写操作续期会话，恰收 `{operation, thread_id, token, confirmation}`。
-  删除首项的确认短语为 `删除 N 项` 或 `Delete N threads`，N 为冻结的勾选数，其余请求传空串。
+  删除首项的确认短语为 `删除 N 项` 或 `Delete N threads`（英文单数为 `Delete 1 thread`），
+  N 为计划中冻结的目标数量，其余请求传空串。
   每个文档只保留一个计划。48 位十六进制令牌限当前文档、导航意图、后端连接代次与指定的下一项，
   空闲 300 秒失效，执行前即消耗。新计划、断线或文档替换使旧令牌失效。浏览器不持久化或重放令牌。
 - 每步复用单条操作的直接目标、写权限、跨实例和结果核实机制。在调用公开的 `thread/delete` 或

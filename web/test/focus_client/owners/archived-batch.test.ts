@@ -40,7 +40,8 @@ describe('archived thread batch actions', () => {
   it('only accepts a permutation of the exact eligible targets and retires a cancelled read', async () => {
     const h = harness();
     const batch = h.actions.archivedBatch;
-    await batch.start('delete', [rows[0]!]);
+    await batch.start('delete', []);
+    await batch.start('delete', [{ ...rows[0]!, ephemeral: true }]);
     await batch.start('delete', [rows[0]!, rows[0]!]);
     await batch.start('delete', [rows[0]!, thread()]);
     expect(h.api.prepareArchivedBatch).not.toHaveBeenCalled();
@@ -57,6 +58,24 @@ describe('archived thread batch actions', () => {
     await batch.confirm(phrase);
     expect(batch.progress.value).toBeNull();
     expect(h.api.stepArchivedBatch).not.toHaveBeenCalled();
+  });
+
+  it('prepares one exact target, waits for review and dispatches once', async () => {
+    const h = harness();
+    const batch = h.actions.archivedBatch;
+    const row = { ...rows[0]!, cwd: '/work/review' };
+    h.api.prepareArchivedBatch.mockResolvedValue({ ...plan, thread_ids: [row.id] });
+    h.api.stepArchivedBatch.mockResolvedValue(step(row.id, 'success'));
+    await batch.start('delete', [row]);
+    expect(batch.progress.value).toMatchObject({
+      phase: 'confirming', items: [{ id: row.id, title: row.title, cwd: row.cwd }],
+    });
+    expect(h.api.stepArchivedBatch).not.toHaveBeenCalled();
+    await batch.confirm('Delete 1 thread');
+    await batch.confirm('Delete 1 thread');
+    expect(h.api.stepArchivedBatch.mock.calls).toEqual([['delete', row.id, plan.token, 'Delete 1 thread']]);
+    expect(batch.progress.value?.phase).toBe('finished');
+    expect(h.settleDeletedThread).toHaveBeenCalledOnce();
   });
 
   it('runs one request at a time, retries after progress and preserves cleanup warnings', async () => {
@@ -140,7 +159,9 @@ describe('archived thread batch actions', () => {
 
   it('rejects inconsistent wire responses before settlement', () => {
     expect(decodeFocusArchivedBatch(plan)).toEqual(plan);
-    for (const change of [{ thread_ids: ['a'] }, { thread_ids: ['a', 'a'] }, { token: 'x' }, { extra: 1 }]) {
+    const single = { ...plan, thread_ids: ['a'] };
+    expect(decodeFocusArchivedBatch(single)).toEqual(single);
+    for (const change of [{ thread_ids: [] }, { thread_ids: ['a', 'a'] }, { token: 'x' }, { extra: 1 }]) {
       expect(decodeFocusArchivedBatch({ ...plan, ...change })).toBeNull();
     }
     const first = step('parent', 'blocked', 'child');

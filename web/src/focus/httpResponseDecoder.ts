@@ -1350,7 +1350,7 @@ export const decodeFocusArchivedBatch: FocusHttpDecoder<FocusArchivedBatch> = (v
   if (!isRequiredRecord('archived_batch', value) || !hasExactRequiredFields('archived_batch', value)
     || !isFocusWebWireEnum('archived_batch_operation', value.operation)
     || !isStringArray(value.thread_ids) || !value.thread_ids.every(isNonEmptyTrimmedString)
-    || value.thread_ids.length < (value.operation === 'delete' ? 2 : 1)
+    || !value.thread_ids.length
     || new Set(value.thread_ids).size !== value.thread_ids.length || !batchToken(value.token)) return null;
   return { operation: value.operation, thread_ids: value.thread_ids, token: value.token };
 };

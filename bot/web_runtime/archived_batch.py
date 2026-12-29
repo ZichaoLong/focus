@@ -97,7 +97,7 @@ class WebArchivedThreadBatches:
     ) -> _Selection:
         client_id = require_connected_web_document(self._documents, client_id)
         if (operation not in ("delete", "unarchive")
-                or not (2 if operation == "delete" else 1) <= len(ids) <= self._limit
+                or not 1 <= len(ids) <= self._limit
                 or len(set(ids)) != len(ids)):
             raise WebRuntimeError("Invalid archive selection.", code="invalid_archived_batch")
         self.forget(client_id)
@@ -107,7 +107,7 @@ class WebArchivedThreadBatches:
     def order(self, selection: _Selection) -> list[str]:
         """Run bounded, generation-pinned hint reads outside RuntimeLoop."""
         ids = selection.ids
-        if selection.operation != "delete":
+        if selection.operation != "delete" or len(ids) == 1:
             return list(ids)
         selected = set(ids)
         sources: dict[str, str] = {}
@@ -175,7 +175,7 @@ class WebArchivedThreadBatches:
         expected = ("",)
         if operation == "delete" and not batch.attempts:
             size = len(batch.selection.ids)
-            expected = (f"删除 {size} 项", f"Delete {size} threads")
+            expected = (f"删除 {size} 项", "Delete 1 thread" if size == 1 else f"Delete {size} threads")
         if confirmation not in expected:
             raise WebRuntimeError("Confirm the exact batch.", code="delete_confirmation_required")
 

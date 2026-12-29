@@ -106,7 +106,6 @@ async function checkUpdate(target: FocusUpdateTarget, commit: string, force = fa
     @set-permissions-profile="props.client.setPermissionsProfile($event)"
     @refresh-archived="props.client.refreshArchivedThreads"
     @unarchive="props.client.unarchiveThread($event)"
-    @delete-thread="(threadId, confirmation) => props.client.deleteThread(threadId, confirmation)"
     @refresh-backend-reset="props.client.refreshBackendReset"
     @confirm-backend-reset="props.confirmBackendReset"
     @refresh-update="props.client.refreshUpdateStatus"

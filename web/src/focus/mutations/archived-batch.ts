@@ -7,6 +7,7 @@ import {
 interface BatchItem {
   id: string;
   title: string;
+  cwd: string;
   status: FocusArchivedBatchStep['status'] | 'pending';
   detail: string;
   cleanupWarning: boolean;
@@ -48,14 +49,14 @@ export function createArchivedBatch(ports: BatchPorts) {
   }
 
   async function start(operation: ArchivedBatchOperation, threads: FocusThreadSummary[]): Promise<void> {
-    if (busy.value || threads.length < (operation === 'delete' ? 2 : 1)
-      || threads.some(t => !t.action_capabilities?.[operation] || !ports.available(t.id))) return;
+    if (busy.value || !threads.length
+      || threads.some(t => t.ephemeral || !t.action_capabilities?.[operation] || !ports.available(t.id))) return;
     const ids = threads.map(t => t.id);
     const expected = new Set(ids);
     if (expected.size !== ids.length) return;
     progress.value = {
       operation, phase: 'preparing', current: '', error: '',
-      items: threads.map(({ id, title }) => ({ id, title, status: 'pending', detail: '', cleanupWarning: false })),
+      items: threads.map(({ id, title, cwd }) => ({ id, title, cwd, status: 'pending', detail: '', cleanupWarning: false })),
     };
     const state = progress.value;
     try {

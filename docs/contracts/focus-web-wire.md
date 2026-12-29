@@ -235,6 +235,7 @@ guards and may not retain parallel key or enum inventories.
 - v46 adds preparation and single-step execution for archived thread batches. Deploy the service and browser assets together.
 - v47 adds message navigation, nearby Prompts and type/time search. Deploy the service and browser assets together.
 - v48 adds instance open-list settings and the required boolean `resume_required` on thread snapshots. Deploy the service and browser assets together.
+- v49 allows a single target in an archive deletion plan. Settings confirms all deletions by count. Deploy the service and browser assets together.
 
 ## 4. Endpoint and Event Admission
 
@@ -490,21 +491,25 @@ An authorized export can request an immutable Markdown snapshot with `X-Focus-Pr
 ### Archived Thread Batches
 
 Select all in Settings covers only eligible threads in the displayed list. Refreshing never adds new selections.
-Deleting one thread still requires its full ID. The batch deletion dialog lists every title and full ID and warns that
-Codex may also delete a selected root's
+The row action and the selection toolbar use the same deletion plan and confirmation dialog for one or more threads.
+Cancel receives initial focus. The dialog lists each title, working directory and full ID and warns that deletion
+is irreversible and Codex may also delete a selected root's
 [`ThreadSpawn` subtree](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server/src/request_processors/thread_delete.rs#L69-L118).
+If a target disappears, loses deletion eligibility or changes title or working directory before confirmation,
+the browser closes the dialog and requires a new review. The separate `DELETE /api/threads/{thread_id}` endpoint
+still requires the full ID. The archive panel never calls it.
 Ordinary forks and attached threads require separate selection. Each step takes effect independently. Stopping or
 closing the panel lets the current request finish, sends no further requests and leaves completed changes in place.
 
 - Both POSTs require an active session, CSRF and the current connected document. Responses use `no-store`.
   `/api/archived-batch` prepares the selection without renewing the session. It takes exactly
-  `{operation, thread_ids}` with unique IDs up to the list limit. The minimum is one for `unarchive` and two for
-  `delete`. It returns `{operation, thread_ids, token}`. For deletion, summary-only `thread/read` calls have
+  `{operation, thread_ids}` with unique IDs up to the list limit. Both `unarchive` and `delete` require at least
+  one ID. It returns `{operation, thread_ids, token}`. For multiple deletions, summary-only `thread/read` calls have
   a five-second total budget. Selected `forkedFromId` edges suggest a children-first order. All selected IDs
   survive missing hints and cycles. The browser checks that the returned set matches exactly.
 - `/api/archived-batch/step` renews the session like other writes and takes exactly
   `{operation, thread_id, token, confirmation}`. The first deletion requires `删除 N 项` or `Delete N threads`
-  with the frozen selection count. All other steps use an empty string. Each document has at most one plan.
+  (singular `Delete 1 thread`) with the frozen target count. All other steps use an empty string. Each document has at most one plan.
   The 48-digit hexadecimal token binds the document, navigation intent, backend connection generation and exact
   next step. It expires after 300 idle seconds and is consumed before dispatch. A new plan, disconnect or document
   replacement invalidates the old token. The browser never persists or replays it.
