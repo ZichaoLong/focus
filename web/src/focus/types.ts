@@ -140,7 +140,7 @@ export interface FocusUpdateInstallation {
   installation_id: string;
   request_id: string;
   installed: FocusInstalledBuildIdentity | null;
-  operation: Pick<FocusUpdateStatus, 'operation_id' | 'target' | 'state' | 'requested_commit' | 'resolved_commit' | 'phase' | 'progress' | 'message' | 'error'>;
+  operation: Pick<FocusUpdateStatus, 'operation_id' | 'target' | 'state' | 'requested_commit' | 'resolved_commit' | 'phase' | 'last_progress_at' | 'progress' | 'message' | 'error'>;
 }
 
 export interface FocusUpdatePreparation extends FocusUpdateInstallation {

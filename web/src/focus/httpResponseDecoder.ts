@@ -578,7 +578,7 @@ export const decodeFocusUpdateInstallation: FocusHttpDecoder<FocusUpdateInstalla
     || (value.installed !== null && !isInstalledBuildIdentity(value.installed))) return null;
   const op = value.operation;
   if (!isFocusWireRecord(op) || !isFocusWebWireEnum('update_state', op.state)
-    || !isFocusWebWireEnum('update_phase', op.phase)
+    || !isFocusWebWireEnum('update_phase', op.phase) || !isNonNegativeFiniteNumber(op.last_progress_at)
     || (op.progress !== null && !isFocusUpdateProgress(op.progress))
     || !['message', 'error', 'resolved_commit', 'requested_commit'].every(key => hasString(op, key))
     || (op.resolved_commit !== '' && !COMMIT_PATTERN.test(String(op.resolved_commit)))

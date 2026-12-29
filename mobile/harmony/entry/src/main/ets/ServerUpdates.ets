@@ -130,6 +130,7 @@ export struct UpdateAgent {
     return req.getRequestMethod() === 'POST' && (address === this.site.origin + '/api/client/register' ||
       (this.call.action === 'record-status' && address === this.site.origin + '/api/mobile/record-status') ||
       (this.call.action === 'prepare' && address === this.site.origin + '/api/update/prepare-latest') ||
+      (this.call.action === 'cancel' && address === this.site.origin + '/api/update/cancel') ||
       (this.call.action === 'apply' && address === this.site.origin + '/api/update/apply'));
   }
   private async poll(): Promise<void> {
@@ -232,7 +233,7 @@ export struct ServerUpdates {
       }
       if (e.message === 'focus-updates/request' && !this.jobs.length) {
         const call = JSON.parse(e.value) as BatchCall;
-        if (/^[a-f0-9]{32}$/.test(call.id) && ['status','prepare','apply'].includes(call.action) && this.sites.some((s: Site) => s.id === call.site)) {
+        if (/^[a-f0-9]{32}$/.test(call.id) && ['status','prepare','apply','cancel'].includes(call.action) && this.sites.some((s: Site) => s.id === call.site)) {
           e.result.handlePromptConfirm('ok'); this.jobs = [call]; return;
         }
       }

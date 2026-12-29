@@ -490,3 +490,119 @@ it.each([false,true])('retains a rejected discovery across reload and retry (leg
     expect(calls.filter(action => action === 'prepare')).toHaveLength(2);
   } finally { vi.unstubAllGlobals(); await page.close(); }
 },12000);
+
+it('cancels one alias group while a third installation waits for a slot, without stopping the batch', async () => {
+  const page = await browser.newPage({viewport:{width:360,height:720}});
+  const values = new Map([...ids].map(id => [id,snapshot(id)]));
+  const calls: BatchCall[] = [];
+  const first = card(page,'A、Alias'), other = card(page,'C'), third = card(page,'Current');
+  const a = values.get('a')!;
+  try {
+    await page.clock.install();
+    await openManager(page, call => {
+      calls.push(call);
+      const id = ids[entries.findIndex(entry => entry.id === call.site)]!;
+      const value = values.get(id)!;
+      if (call.action === 'prepare') {
+        setOperation(value,id === 'd' ? 'ready' : 'checking',id.repeat(32));
+        value.request_id = call.body.request_id!;
+        if (value === a) Object.assign(a.operation, {
+          last_progress_at:Date.now()/1000-75, message:'Git · 1.0 MiB/s · 4.0 MiB',
+          progress:{current:4194304,total:null,unit:'bytes'},
+        });
+        return {...prepared(value),supports_cancel:true};
+      }
+      if (call.action === 'cancel') setOperation(value,'cancelling',value.operation.operation_id);
+      return {data:value,supports_cancel:true};
+    },entries.slice(0,4));
+    await page.locator('#check').click();
+    await other.getByRole('button',{name:'取消准备'}).waitFor();
+    expect(await page.locator('#check').isDisabled()).toBe(true);
+    expect(await first.innerText()).toContain('1.0 MiB/s · 4.0 MiB');
+    expect(await first.innerText()).not.toContain('%');
+    expect(await first.innerText()).toContain('最近进展');
+    expect(await first.innerText()).toContain('过去 1 分钟');
+    await first.getByRole('button',{name:'取消准备'}).click();
+    await first.getByText('正在取消',{exact:true}).waitFor();
+    expect(await first.getByRole('button',{name:'取消准备'}).count()).toBe(0);
+    expect(calls.filter(call => call.action === 'cancel')).toMatchObject([{
+      site:'site-0',action:'cancel',body:{installation_id:a.installation_id,operation_id:'a'.repeat(32),state:'checking'},
+    }]);
+    setOperation(a,'cancelled',a.operation.operation_id);
+    await page.clock.fastForward(4000);
+    await third.getByText('已就绪',{exact:true}).waitFor();
+    expect(await first.getByRole('button',{name:'重新检查'}).isEnabled()).toBe(true);
+    expect(await other.getByRole('button',{name:'取消准备'}).isEnabled()).toBe(true);
+    expect(calls.filter(c => c.action === 'prepare').map(c => c.site)).toEqual(['site-0','site-2','site-3']);
+    expect(await first.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  } finally { await page.close(); }
+},15000);
+
+it('reconciles a lost cancellation once, allows an explicit retry and only observes on resume', async () => {
+  const page = await browser.newPage(), value = snapshot('a');
+  const calls: BatchCall[] = [];
+  setOperation(value,'checking','d'.repeat(32));
+  try {
+    await openManager(page, call => {
+      calls.push(call);
+      if (call.action === 'cancel') {
+        if (call.body.state === 'checking') {
+          setOperation(value,'cancelling','d'.repeat(32),'停止请求超时');
+          return {error:'回执丢失'};
+        }
+        setOperation(value,'cancelling','d'.repeat(32));
+      }
+      return {data:value,supports_cancel:true};
+    },entries.slice(0,1));
+    await page.getByText('查看状态').click();
+    await page.getByText('取消准备',{exact:true}).click();
+    await page.getByText('停止请求超时').waitFor();
+    expect(calls.map(c => c.action)).toEqual(['status','cancel','status']);
+    await page.reload();
+    await page.getByText('重试取消',{exact:true}).click();
+    await expect.poll(() => page.getByText('重试取消').count()).toBe(0);
+    await page.evaluate(() => (window as any).focusBatchActive(false));
+    setOperation(value,'cancelled','d'.repeat(32));
+    await page.evaluate(() => (window as any).focusBatchActive(true));
+    await page.getByText('已取消',{exact:true}).waitFor();
+    expect(calls.filter(c => c.action !== 'status').map(c => [c.action,c.body.state]))
+      .toEqual([['cancel','checking'],['cancel','cancelling']]);
+    expect(await page.getByText('重新检查').isEnabled()).toBe(true);
+  } finally { await page.close(); }
+},15000);
+
+it('requires explicit discard for ready and offers the instance settings for a legacy agent', async () => {
+  const page = await browser.newPage({viewport:{width:360,height:720}});
+  const a = snapshot('a'), c = snapshot('c');
+  const writes: BatchCall[] = [];
+  setOperation(a,'ready','b'.repeat(32));
+  setOperation(c,'checking','c'.repeat(32));
+  try {
+    await openManager(page, call => {
+      if (call.action !== 'status') writes.push(call);
+      if (call.site === 'site-2') return {data:c};
+      if (call.action === 'cancel') setOperation(a,'cancelled','b'.repeat(32));
+      return {data:a,supports_cancel:true};
+    },[entries[0]!,entries[2]!]);
+    const first = card(page,'A'), second = card(page,'C');
+    await first.getByText('查看状态').click();
+    await second.getByText('查看状态').click();
+    await second.getByText(/设置 → 服务端更新/).waitFor();
+    expect(await second.getByText('取消准备').count()).toBe(0);
+    expect(await second.getByRole('button',{name:'打开实例'}).isEnabled()).toBe(true);
+    await first.getByText('放弃已准备的更新').click();
+    const dialog = page.getByRole('dialog',{name:'放弃已准备的更新？'});
+    expect(await dialog.innerText()).toContain('A · main · 2222222222');
+    await dialog.getByText('保留').click();
+    expect(writes).toEqual([]);
+    await first.getByText('放弃已准备的更新').click();
+    await dialog.getByText('确认放弃').click();
+    await first.getByText('已取消',{exact:true}).waitFor();
+    expect(writes).toMatchObject([{site:'site-0',action:'cancel',
+      body:{installation_id:a.installation_id,operation_id:'b'.repeat(32),state:'ready'}}]);
+    setOperation(a,'applying','b'.repeat(32));
+    await first.getByText('查看状态').click();
+    await first.getByText('正在更新',{exact:true}).waitFor();
+    expect(await first.getByRole('button',{name:/取消|放弃/}).count()).toBe(0);
+  } finally { await page.close(); }
+},15000);

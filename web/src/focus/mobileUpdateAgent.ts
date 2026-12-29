@@ -59,11 +59,20 @@ export async function runMobileServerUpdate(action: string, body: Record<string,
   }
   if (action === 'status') return request('update_installation', decodeFocusUpdateInstallation);
   if (action === 'prepare') return request('update_prepare_latest', decodeFocusUpdatePreparation, body);
-  if (action === 'apply') {
+  if (action === 'apply' || action === 'cancel') {
     const before = await request('update_installation', decodeFocusUpdateInstallation);
-    if (before.installation_id !== body.installation_id || before.operation.state !== 'ready'
-        || before.operation.operation_id !== body.operation_id) throw new Error('已确认的准备记录已更换，请重新检查');
-    await request('update_apply', decodeFocusUpdateStatus, { operation_id: body.operation_id, confirmation: body.operation_id });
+    const op = before.operation;
+    if (before.installation_id !== body.installation_id || !body.operation_id || op.operation_id !== body.operation_id)
+      throw new Error('已确认的准备记录已更换，请重新检查');
+    if (action === 'cancel') {
+      // A stale Cancel tap must not turn into a discard of an observed ready build.
+      if (op.state !== body.state || !(op.state === 'checking' || op.state === 'ready'
+          || (op.state === 'cancelling' && op.error))) throw new Error('准备状态已变化，请核对后再操作');
+      await request('update_cancel', decodeFocusUpdateStatus, { operation_id: body.operation_id });
+    } else {
+      if (op.state !== 'ready') throw new Error('已确认的准备记录已更换，请重新检查');
+      await request('update_apply', decodeFocusUpdateStatus, { operation_id: body.operation_id, confirmation: body.operation_id });
+    }
     return request('update_installation', decodeFocusUpdateInstallation);
   }
   throw new Error('此版本不支持该操作');
@@ -72,7 +81,11 @@ export async function runMobileServerUpdate(action: string, body: Record<string,
 Object.assign(window, {
   focusUpdateAgent(id: string, action: string, body: Record<string, string>) {
     const reply = (value: object) => Object.assign(window, {focusUpdateReply: JSON.stringify({id, ...value})});
-    void runMobileServerUpdate(action, body).then(data => reply({ data }), error => reply({ error: String(error.message || error), needs_entry: error.needsEntry === true, rejected: error.rejected === true, scope_changed: error.scopeChanged === true }));
+    void runMobileServerUpdate(action, body).then(
+      data => reply(action === 'record-status' ? { data } : { data, supports_cancel: true }),
+      error => reply({ error: String(error.message || error), needs_entry: error.needsEntry === true,
+        rejected: error.rejected === true, scope_changed: error.scopeChanged === true }),
+    );
     return true;
   },
 });

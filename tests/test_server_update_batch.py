@@ -160,3 +160,24 @@ def test_discovery_resolves_only_the_configured_exact_main_ref(tmp_path, monkeyp
     lookup.return_value = REV + "\trefs/tags/main"
     with pytest.raises(UpdateError):
         update_discovery.resolve_candidate("main", source, tmp_path)
+
+
+def test_source_progress_and_cancellation_share_the_installation_journal(batch, monkeypatch):
+    client, _, _ = batch
+    active = Mock(return_value=True)
+    monkeypatch.setattr(update, "unit_active", active)
+    monkeypatch.setattr(update, "stop_check_worker", Mock())
+    op = prepare(client, "main")["operation"]["operation_id"]
+    client.journal.progress(op, "checking", phase="source_clone", message="Git · 1.0 MiB/s",
+                            progress={"current": 4194304, "total": None, "unit": "bytes"})
+    status = client.installation_status()["operation"]
+    assert status["last_progress_at"] == client.snapshot()["last_progress_at"]
+    assert status["message"] == "Git · 1.0 MiB/s · 4.0 MiB"
+    assert status["progress"]["total"] is None
+    assert client.installation_status()["operation"] == status
+    client.journal.progress(op, "checking", phase="source_checkout", message="Checking out main")
+    assert client.installation_status()["operation"]["progress"] is None
+    client.cancel_check(op)
+    assert client.installation_status()["operation"]["state"] == "cancelling"
+    active.return_value = False
+    assert client.installation_status()["operation"]["state"] == "cancelled"

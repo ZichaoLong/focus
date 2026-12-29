@@ -35,7 +35,10 @@ const elapsed = computed(() => {
 });
 const phaseLabel = computed(() => {
   const phase = props.status?.phase;
-  return phase ? t(`focus.updatePhase_${phase}`) : '';
+  if (!phase) return '';
+  const label = t(`focus.updatePhase_${phase}`);
+  const revision = props.status?.resolved_commit || props.status?.requested_commit;
+  return phase.startsWith('source_') && revision ? label + ' · ' + revision.slice(0, 12) : label;
 });
 const phaseElapsed = computed(() => {
   const startedAt = props.status?.phase_started_at;
@@ -91,7 +94,7 @@ const heading = computed(() => {
     <p v-if="active && phaseElapsed">
       {{ t('focus.updatePhaseElapsed', { elapsed: phaseElapsed }) }}
     </p>
-    <p v-if="active && status?.phase === 'dependency_download' && status.progress">
+    <p v-if="active && status?.progress && (status.phase === 'dependency_download' || status.phase === 'source_clone')">
       {{ status.message }}
     </p>
     <p v-if="active && progressText">
@@ -106,6 +109,11 @@ const heading = computed(() => {
     <p v-if="status && status.staging_bytes !== null">
       {{ t('focus.updateStaging', { size: formatBytes(status.staging_bytes) }) }}
     </p>
+    <Banner
+      v-if="active && !stale && status?.state === 'checking' && status.last_progress_at
+        && now - status.last_progress_at * 1000 >= 60_000"
+      variant="warning"
+    >{{ t('focus.updateNoRecentProgress') }}</Banner>
     <Banner v-if="notice" variant="info">{{ notice }}</Banner>
     <Banner v-if="status?.check_result?.outcome === 'current' && status.state === 'ready'" variant="warning">
       {{ t('focus.updatePreviousReady', { target: status.target, revision: status.resolved_commit.slice(0, 12) }) }}

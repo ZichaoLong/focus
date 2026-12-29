@@ -4078,6 +4078,10 @@
           "symbol": "WebGateway._handle_update_prepare_latest"
         },
         {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_update_cancel"
+        },
+        {
           "path": "mobile/android/src/org/focus/mobile/ServerUpdatesActivity.java"
         },
         {
@@ -4091,6 +4095,10 @@
         {
           "path": "bot/installation/update.py",
           "symbol": "FocusUpdateController.prepare_latest"
+        },
+        {
+          "path": "bot/installation/update.py",
+          "symbol": "FocusUpdateController.cancel_check"
         },
         {
           "path": "bot/installation/update.py",
@@ -4147,7 +4155,8 @@
         {
           "runner": "vitest",
           "targets": [
-            "web/test/focus-mobile-server-updates.test.ts"
+            "web/test/focus-mobile-server-updates.test.ts",
+            "web/test/focus-update-api.test.ts"
           ]
         }
       ],
@@ -4157,6 +4166,8 @@
           "targets": [
             "tests/test_web_update_controller.py",
             "tests/test_web_update_worker.py",
+            "tests/test_web_update_source.py",
+            "tests/test_web_update_cancel.py",
             "tests/test_web_update_download.py",
             "tests/test_focus_web_wire_catalog.py",
             "tests/test_web_update_staging.py"
@@ -4219,6 +4230,14 @@
           "symbol": "_check"
         },
         {
+          "path": "bot/installation/update_source.py",
+          "symbol": "checkout_source"
+        },
+        {
+          "path": "bot/installation/update_source.py",
+          "symbol": "PackProgress"
+        },
+        {
           "path": "bot/installation/update_process.py",
           "symbol": "run"
         },
@@ -4268,6 +4287,7 @@
             "tests/test_web_update_controller.py",
             "tests/test_web_update_staging.py",
             "tests/test_web_update_worker.py",
+            "tests/test_web_update_source.py",
             "tests/test_web_update_download.py",
             "tests/test_web_update_cancel.py",
             "tests/web_runtime/test_update_batch_gateway.py",

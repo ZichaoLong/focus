@@ -73,6 +73,10 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
         ...status, phase: 'dependency_download', message: 'nodejs-wheel-binaries · 35.7 KiB/s',
         progress: { current: 43407360, total: 60588256, unit: 'bytes' },
       };
+      if (mode === 'normal' && body.target === 'main') status = {
+        ...status, requested_commit: 'c'.repeat(40), message: 'Git · 1.0 MiB/s',
+        last_progress_at: Date.now() / 1000 - 70, progress: { current: 4194304, total: null, unit: 'bytes' },
+      };
       payload = status;
     } else if (path === '/api/update/apply') {
       status = { ...status, state: 'applying', phase: 'apply_validate' };
@@ -191,6 +195,18 @@ it.each(cases)('cancels preparation before checking another target: $mode at wid
     await expect.poll(() => main.isEnabled(), { timeout: 5000 }).toBe(true);
     await main.click();
     await cancel.waitFor();
+    if (mode === 'normal') {
+      const progress = page.locator('.update-progress');
+      await progress.getByText(/Downloading main source · cccccccccccc/).waitFor();
+      await progress.getByText(/1.0 MiB\/s/).waitFor();
+      await progress.getByText(/4 MiB/).waitFor();
+      expect(await progress.innerText()).not.toContain('%');
+      await progress.getByText(/No new progress reported/).waitFor();
+      status = { ...status, phase: 'source_checkout', last_progress_at: Date.now() / 1000,
+        message: 'Checking out main commit', progress: null };
+      await progress.getByText(/Checking out main source · cccccccccccc/).waitFor();
+      expect(await progress.innerText()).not.toContain('No new progress reported');
+    }
     expect(posts.filter(p => p.path === '/api/update/check').map(p => p.body)).toEqual([
       { target: 'stable', commit: '', force: false, previous_operation_id: '' },
       { target: 'main', commit: '', force: false, previous_operation_id: 'a'.repeat(32) },

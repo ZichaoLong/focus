@@ -26,6 +26,7 @@ from bot.installation.python_runtime import (
     verify_python,
 )
 from bot.installation.update import UpdateJournal
+from bot.installation.update_source import checkout_source
 from bot.installation.update_staging import discard_build_files, environment_stamp
 from bot.installation.update_process import UpdateError, run
 from bot.manage_cli.install_surface import create_managed_install_transaction
@@ -75,15 +76,6 @@ def _disk(paths: tuple[pathlib.Path, ...], staged: int = 0) -> dict[str, int]:
     if free < required or available_inodes < 2000:
         raise UpdateError(f"insufficient update filesystem capacity (free={free}, inodes={available_inodes})")
     return {"free_bytes": free, "required_bytes": required, "free_inodes": available_inodes}
-
-
-def _revision(checkout: pathlib.Path, requested: str) -> str:
-    ref = f"{requested}^{{commit}}" if requested else "refs/remotes/origin/main"
-    resolved = run(["git", "-C", str(checkout), "rev-parse", ref], cwd=checkout, label="git revision").splitlines()[-1].strip().lower()
-    if len(resolved) != 40 or any(c not in "0123456789abcdef" for c in resolved):
-        raise UpdateError("git did not return a full commit SHA")
-    run(["git", "-C", str(checkout), "checkout", "--detach", resolved], cwd=checkout, label="git checkout")
-    return resolved
 
 
 def _venv_python(venv_dir: pathlib.Path) -> pathlib.Path:
@@ -227,10 +219,7 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
             toolchain = resolve_node_toolchain()
             npm_environment = toolchain.environment()
             node_preflight = {"status": "passed", **toolchain.preflight()}
-            report("source_clone", "Cloning the configured main source")
-            run(["git", "clone", "--filter=blob:none", "--no-checkout", "--single-branch", "--branch", "main", source["url"], str(checkout)], cwd=root, label="git clone", env=None)
-            report("source_revision", "Resolving the requested main commit")
-            revision = _revision(checkout, operation["requested_commit"])
+            revision = checkout_source(checkout, source["url"], operation["requested_commit"], report)
             report("npm_install", "Installing Web dependencies with npm ci")
             run([str(toolchain.npm), "--prefix", str(checkout / "web"), "ci"], cwd=checkout, label="npm ci", env=npm_environment)
             report("web_build", "Building the Web production assets")
@@ -246,7 +235,8 @@ def _check(journal: UpdateJournal, operation: dict) -> None:
             git_status = "passed"
             web_status = "passed"
         report("bundle_validate", "Validating the prepared Focus bundle")
-        validated = validate_install_bundle(bundle, extraction_dir=root / "validated")
+        validated = validate_install_bundle(bundle, extraction_dir=root / "validated",
+                                             expected_source_revision=revision)
         discard_build_files(root, "source", "build-venv")
         report("python_preflight", "Preparing the complete dedicated Focus Python runtime")
         policy = runtime_policy(validated.wheel_path)

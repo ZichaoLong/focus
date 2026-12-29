@@ -895,13 +895,14 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     if (updateActionsDisabled.value || navigation.isDisposed || authRequired.value || documentReloadRequired.value) return;
     clearUpdatePoll();
     updateBusy.value = true;
-    updateNotice.value = '';
+    updateNotice.value = target === 'main' && !commit.trim() ? i18n.global.t('focus.updateQueryMain') : '';
     updateApplyStarted.value = false;
     updateApplyStartedAt = 0;
     clearError();
     try {
       const observed = await api.checkUpdate(target, commit.trim(), force, updateStatus.value?.operation_id ?? '');
       if (navigation.isDisposed) return;
+      updateNotice.value = '';
       installUpdateStatus(observed);
       const result = observed.check_result;
       if (result) {
@@ -913,6 +914,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
       }
       scheduleUpdatePoll();
     } catch (error) {
+      updateNotice.value = '';
       await reconcilePreparationError(error);
     } finally {
       updateBusy.value = false;

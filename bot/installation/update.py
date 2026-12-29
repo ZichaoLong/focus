@@ -46,6 +46,7 @@ UPDATE_PHASES = frozenset(
         "release_verify",
         "source_clone",
         "source_revision",
+        "source_checkout",
         "node_preflight",
         "npm_install",
         "web_build",
@@ -557,12 +558,12 @@ class FocusUpdateController:
     def _installation_status_locked(self) -> dict:
         status = self._snapshot()
         installed = installed_build(self.journal.root)
-        if status["phase"] == "dependency_download" and status["progress"]:
+        if status["phase"] in {"dependency_download", "source_clone", "release_download"} and status["progress"]:
             # Existing Mobile managers append a percentage to the server message.
             progress = status["progress"]
             status["message"] += " · " + wheel_download.sizes(progress["current"], progress["total"])
         fields = ("operation_id", "target", "state", "requested_commit", "resolved_commit",
-                  "phase", "progress", "message", "error")
+                  "phase", "last_progress_at", "progress", "message", "error")
         return {"installation_id": installation_id(self.journal.root), "installed": installed,
                 "request_id": status["preflight"].get("batch_request_id", ""),
                 "operation": {key: status[key] for key in fields}}

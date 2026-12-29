@@ -236,6 +236,7 @@ guards and may not retain parallel key or enum inventories.
 - v47 adds message navigation, nearby Prompts and type/time search. Deploy the service and browser assets together.
 - v48 adds instance open-list settings and the required boolean `resume_required` on thread snapshots. Deploy the service and browser assets together.
 - v49 allows a single target in an archive deletion plan. Settings confirms all deletions by count. Deploy the service and browser assets together.
+- v50 adds the local `source_checkout` phase and `last_progress_at` in batch operation summaries. Deploy the service and browser assets together.
 
 ## 4. Endpoint and Event Admission
 

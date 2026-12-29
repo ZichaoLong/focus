@@ -29,7 +29,9 @@
 2. 否则，目标、源、提交和 stable 制品摘要吻合的 `ready` 必须有专用 Python 预检记录、可用的独立解释器和完整的离线文件。只读核对安装包摘要、wheel 清单、文件内容和离线要求。新准备还核对试装环境的文件路径、权限、大小和变更时间。通过后复用原操作 ID。
 3. 没有可复用的准备且无法确认已安装，或用户强制准备时，启动一次后台准备。main 固定目标提交，stable 固定发布清单的制品 SHA-256。确认应用前不改变现有安装。
 
-main 操作会在临时目录 clone/fetch 精确 commit、构建 Web production assets
+main 在新的临时仓库中按完整 SHA 浅拉取一层，包含检出所需的全部文件对象。短 SHA 或远端拒绝直接提供该对象时，拉取 main 历史并核验唯一匹配且属于该分支的原提交。无法核验时停止，不用新的分支顶端替代。检出前后核对完整 SHA，构建的安装包也必须匹配。
+
+main 操作会在临时目录构建 Web production assets
 和 local bundle；stable 操作下载并验证正式 Release bundle。两者都在停服前完成：
 
 - 对 main：Git、Node/npm 与 Python 可用性以及 package index、代理、证书的实际请求；对 stable：Git/Node
@@ -92,6 +94,7 @@ systemd 停止该检查的整个 cgroup。check unit 使用 `KillMode=control-gr
 updater 在 journal 中持久化受限的固定 `phase`、阶段开始时间、最近实际进展时间和可选字节进度。
 Stable 下载阶段在响应提供大小时报告已收/总字节；Git/npm/pip 的原始输出不进入浏览器或公共 journal，
 以避免凭据 URL 泄漏。阶段计时是诊断事实，不代表可以安全地按百分比推断未报告的构建或依赖步骤。
+main 分开报告提交核对 `source_revision`、源码下载 `source_clone` 和本地检出 `source_checkout`。下载阶段按 Git pack 新增字节更新进度和近期速度，总量未知。300 秒没有新增字节时终止下载。可识别的 DNS、连接、超时、认证和证书错误只返回固定分类。
 在 `dependency_download` 阶段，`message` 提供当前包名和可测得的最近下载速度，`progress`
 按当前文件给出已收字节和可选总大小。批量查询在消息中补充字节数。百分比只表示该文件的进度。
 
@@ -153,6 +156,8 @@ journal 不授予 thread、writer、approval 或 recovery authority；
 手机从每个已授权入口的独立轻量文档读取 `GET /api/update/installation`，取得本安装的随机标识、已安装构建与当前操作摘要。标识由更新控制器在全局数据目录的 journal 锁下创建，随安装数据保存，删除该目录后重新生成。复制数据目录来创建独立部署时应移除 `web-update-installation-id`。读取损坏的标识会报错。
 
 `POST /api/update/prepare-latest` 接受 exact `{installation_id,target,previous_operation_id,request_id}`。目标可选 `installed`、`main` 或 `stable`。沿用渠道时，本地构建选 main、正式发布选 stable，缺失安装身份时要求显式选择。main 仅查询选定 Git 源的完整分支 SHA，stable 仅读取并校验发布清单、tag 与制品元数据。已在目标渠道及构建时返回 current。进入准备时，main 固定 commit，stable 固定清单中的制品 SHA-256，已有完全匹配的 ready 可复用。远端查询期间释放 journal 锁，准备前重新核验安装、渠道源及观察到的操作。正在执行、取消或结果不明的操作须先核实。
+
+操作摘要包含 `last_progress_at`。管理页按安装取消准备，先重读安装标识、操作 ID 和状态，匹配后向已有取消接口仅提交该操作 ID。放弃已就绪的更新需要确认。取消回执不明时只核对状态。
 
 手机预存 request_id，用于在准备回执丢失时从 journal 认领同一次准备。更新器独立生成 operation_id，只有用户勾选并确认的确切 ready ID 才能调用原有 apply。应用阶段继续使用原有全机空闲证明与停服事务。批量读写走各自站点的会话、同源和文档校验，写请求需要 CSRF。断线、进程重启及返回前台仅重读状态。
 

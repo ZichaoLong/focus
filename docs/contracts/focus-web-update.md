@@ -31,9 +31,9 @@ Single-instance and batch checks share discovery. An empty main commit queries t
 2. Otherwise a matching `ready` target, source, commit and stable artifact digest require dedicated Python preflight evidence, an independent interpreter and valid offline files. Read-only checks cover the bundle digest, wheel manifest, wheel contents and offline requirements. New preparations also check trial environment file paths, modes, sizes and change times. A match reuses the same ID.
 3. A missing installed identity without a reusable preparation, changed target, invalid preparation or forced check starts one background preparation. Main pins the selected commit and stable pins the artifact SHA-256 from the release manifest. The running installation stays unchanged until apply.
 
-The `main` path clones/fetches the exact commit, builds Web production assets and a local
-bundle; the `stable` path downloads and validates the formal Release bundle. Both complete
-before any shutdown:
+A fresh repository fetches the full pinned SHA at depth one with all blobs needed for checkout. For a short SHA or a source refusing direct object requests, fetch main history and verify that the original commit is unique and belongs to main. Fail if that commit cannot be verified, even if the branch has advanced. Verify the SHA before and after checkout and in the built bundle.
+
+The `main` path builds Web production assets and a local bundle. The `stable` path downloads and validates the published Release bundle. Both finish the following checks before shutdown.
 
 - Git, Node/npm, Python, package-index, proxy, and certificate requests;
 - pip installation and `pip check` in a staging managed environment;
@@ -113,6 +113,7 @@ bytes when the response supplies a size. Raw Git/npm/pip output is not projected
 browser or a public journal, preventing credential-bearing URLs from leaking. Phase timing
 is diagnostic evidence and must not be used to invent percentages for unreported build or
 dependency work.
+Main reports commit verification (`source_revision`), source download (`source_clone`) and local checkout (`source_checkout`) separately. Growth of the Git pack supplies bytes and recent rate with an unknown total. The download times out after 300 seconds without new bytes. Recognized DNS, connection, timeout, authentication and certificate errors use fixed descriptions.
 During `dependency_download`, `message` identifies the package and the recent transfer
 rate when measurable. The current file's `progress` reports received bytes and an optional
 total. Batch status adds byte counts to the message. Percentages describe that file only.
@@ -192,6 +193,8 @@ The phone uses a separate lightweight document at each authorized origin. `GET /
 `POST /api/update/prepare-latest` accepts exactly `{installation_id,target,previous_operation_id,request_id}`. Targets are `installed`, `main` and `stable`. Following the installation maps local builds to main and published builds to stable. Missing identity requires an explicit channel. Main resolves the configured Git branch SHA, while stable verifies only Release, tag, manifest and artifact metadata. A matching installed channel and build returns current. Preparation pins main by full commit and stable by artifact SHA-256. An exact ready result can be reused. Remote I/O runs outside the journal lock. Admission rechecks the installation, configured source and observed operation. Active, cancelling and uncertain work is reconciled first.
 
 The phone saves the request ID before preparation to correlate a lost reply with the journal. The updater generates the independent operation ID. Applying requires the exact ready ID selected and confirmed by the user and uses the existing machine-wide idle and shutdown transaction. Each origin enforces its own session, origin, document and mutation CSRF checks. Reconnecting or resuming only reads the journal.
+
+Operation summaries include `last_progress_at`. To cancel a preparation the manager rereads the installation ID, operation ID and state. If they match, it submits only that operation ID to the existing cancellation endpoint. Discarding a ready build requires confirmation. An uncertain reply triggers status reads only.
 
 On a structured `409 update_rejected` preparation response, the phone retains the reason and reads the current installation record. A matching request ID associates the operation with that request. If target discovery failed before creating an operation, the previous operation remains available and the user can retry. A lost connection or a text-only error from an older management document leaves the request ID available for reconciliation. An explicit retry reads the current operation before submitting its ID in a new preparation request.
 

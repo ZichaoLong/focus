@@ -176,6 +176,7 @@ required field 与 catalog 一致；decoder 必须消费 generated guard，不�
 - v47 增加消息定位、附近 Prompt 和按类型与时间搜索。服务与浏览器资源须同版本部署。
 - v48 新增实例打开列表的保留设置与线程快照布尔字段 `resume_required`。服务与浏览器资源须同版本部署。
 - v49 允许归档删除计划只包含一条线程。设置中的永久删除统一按所选数量确认。服务与浏览器资源须同版本部署。
+- v50 新增本地源码检出阶段 `source_checkout`，批量管理的操作摘要增加 `last_progress_at`。服务与浏览器资源须同版本部署。
 
 ## 4. Endpoint 与 event admission
 

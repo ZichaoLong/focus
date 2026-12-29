@@ -60,7 +60,11 @@ Temporary directories are removed after use. The next check cleans up any left b
 
 ## Managing server updates across entries
 
-Single-instance and batch checks share version comparison, prepared file validation and staging cleanup. An up-to-date installation skips downloads. To discard a preparation or force a reinstall, open Server update in the individual instance settings.
+Single-instance and batch checks share version comparison, prepared file validation and staging cleanup. An up-to-date installation skips downloads. Force a reinstall from Server update in the individual instance settings.
+
+On Android and HarmonyOS, each installation offers Cancel preparation even while a batch waits for worker capacity. Discarding a ready build requires confirmation. The management document advertises `supports_cancel` in replies. Older documents direct users to instance settings. The host permits a same-origin POST to `/api/update/cancel` only for the `cancel` action. Recheck the installation, operation and state, then poll until the server confirms cleanup. Users can retry cancellation errors explicitly. Applying or uncertain installations cannot be cancelled.
+
+The dashboard shows the last observed progress time and warns after a minute without progress. Main downloads show received bytes and a rate when measurable. An unknown total has no percentage.
 
 During Python dependency downloads the dashboard shows the package name, byte counts and recent transfer rate supplied by the server, plus the current file's percentage when its size is known. A new check after failure lets the server resume eligible downloads. The phone needs no dependency files or package index credentials.
 

@@ -560,7 +560,8 @@ function setComposerSendShortcut(value: string): void {
             </dl>
             <Banner
               v-if="updateStatus?.message && !updateStatus.check_result
-                && !(updateOperationActive && updateStatus.phase === 'dependency_download' && updateStatus.progress)"
+                && !(updateOperationActive && updateStatus.progress
+                  && (updateStatus.phase === 'dependency_download' || updateStatus.phase === 'source_clone'))"
               variant="info"
             >{{ updateStatus.message }}</Banner>
             <Banner v-if="updateStatus?.error && !updateStatus.check_result" variant="danger">{{ updateStatus.error }}</Banner>

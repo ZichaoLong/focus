@@ -114,6 +114,7 @@ final class UpdateConnection {
         return "POST".equals(method) && (path.equals("/api/client/register") ||
             (call.optString("action").equals("record-status") && path.equals("/api/mobile/record-status")) ||
             (call.optString("action").equals("prepare") && path.equals("/api/update/prepare-latest")) ||
+            (call.optString("action").equals("cancel") && path.equals("/api/update/cancel")) ||
             (call.optString("action").equals("apply") && path.equals("/api/update/apply")));
     }
 

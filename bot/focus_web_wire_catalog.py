@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Final, Mapping, TypeVar
 
 
-FOCUS_WEB_WIRE_VERSION: Final = 49
+FOCUS_WEB_WIRE_VERSION: Final = 50
 FOCUS_WEB_RUNTIME_NOTICE_FIELD_LIMIT_BYTES: Final = 16 * 1024
 _NAME_RE = re.compile(r"\A[a-z][a-z0-9_]*\Z")
 _PATH_PARAMETER_RE = re.compile(r"\{([a-z][a-z0-9_]*)\}")
@@ -476,7 +476,7 @@ FOCUS_WEB_ENUMS: Final = (
     _enum(
         "update_phase",
         "idle starting disk_preflight release_metadata release_download release_verify "
-        "source_clone source_revision node_preflight npm_install web_build bundle_build "
+        "source_clone source_revision source_checkout node_preflight npm_install web_build bundle_build "
         "bundle_validate python_preflight dependency_download wheelhouse_verify final_disk_check "
         "apply_validate apply_prepare apply_install apply_restart cancelling cancelled ready succeeded failed unknown",
     ),

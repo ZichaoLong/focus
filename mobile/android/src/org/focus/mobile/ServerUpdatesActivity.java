@@ -84,7 +84,7 @@ public final class ServerUpdatesActivity extends Activity {
         JSONObject call = new JSONObject(value), entry = site(call.getString("site"));
         String id = call.getString("id"), action = call.getString("action");
         call.getJSONObject("body");
-        if (!id.matches("[a-f0-9]{32}") || !(action.equals("status") || action.equals("prepare") || action.equals("apply"))) return "";
+        if (!id.matches("[a-f0-9]{32}") || !(action.equals("status") || action.equals("prepare") || action.equals("apply") || action.equals("cancel"))) return "";
         pending = id;
         main.post(() -> {
             if (pending.equals(id) && foreground) {

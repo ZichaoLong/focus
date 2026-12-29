@@ -50,3 +50,48 @@ describe('Focus update API', () => {
     });
   });
 });
+
+describe('Mobile server update agent', () => {
+  const operation_id = 'b'.repeat(32), installation_id = 'a'.repeat(32);
+  const target = { operation_id, installation_id, state: 'checking' };
+  const operation = { operation_id, target: 'main', state: 'checking', phase: 'source_checkout',
+    requested_commit: 'a'.repeat(40), resolved_commit: '', progress: null, error: '', message: '', last_progress_at: 20 };
+  const status = { installation_id, installed: null, request_id: '', operation };
+  it('rechecks the operation, submits only its ID and reads back the server journal', async () => {
+    const { runMobileServerUpdate } = await import('../src/focus/mobileUpdateAgent');
+    const cancelling = { ...operation, state: 'cancelling', phase: 'cancelling' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(registration()))
+      .mockResolvedValueOnce(Response.json(status))
+      .mockResolvedValueOnce(Response.json({
+        ...cancelling, source: { url: 'https://example.com/focus.git', branch: 'main' },
+        operation_source: { url: 'https://example.com/focus.git', branch: 'main' },
+        preflight: {}, check_result: null, staging_bytes: null, updated_at: 20, restart_required: false,
+        installation_started: false, phase_started_at: 20,
+      }))
+      .mockResolvedValueOnce(Response.json({ ...status, operation: cancelling }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(runMobileServerUpdate('cancel', target)).resolves.toMatchObject({ operation: cancelling });
+    expect(fetchMock.mock.calls.map(args => args[0])).toEqual(['/api/client/register','/api/update/installation',
+      '/api/update/cancel','/api/update/installation']);
+    expect(fetchMock.mock.calls[2]![1]).toMatchObject({
+      method: 'POST', body: JSON.stringify({ operation_id }),
+      headers: { 'X-Focus-Web-Csrf': 'csrf-1', 'X-Focus-Web-Document': 'document-token-1' },
+    });
+  });
+  it.each([
+    { ...status, installation_id: 'c'.repeat(32) },
+    { ...status, operation: { ...operation, operation_id: 'c'.repeat(32) } },
+    { ...status, operation: { ...operation, state: 'ready', resolved_commit: 'a'.repeat(40) } },
+    { ...status, operation: { ...operation, state: 'applying' } },
+    { ...status, operation: { ...operation, last_progress_at: -1 } },
+  ])('does not cancel when installation or state has changed (%#)', async snapshot => {
+    const { runMobileServerUpdate } = await import('../src/focus/mobileUpdateAgent');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(registration()))
+      .mockResolvedValueOnce(Response.json(snapshot));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(runMobileServerUpdate('cancel', target)).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

@@ -17,10 +17,15 @@ h2{margin:0;font-size:18px;flex:1}.muted,small,.history{font-size:14px;color:var
 .card small{display:block;margin-top:4px}.history{margin-top:8px;border-top:1px solid var(--line)}
 .history summary{padding:9px 0;cursor:pointer}.history code{display:block;font-size:13px;margin:2px 0 8px;user-select:text}
 .history[open]{padding-bottom:6px}.card .actions{gap:16px}.card button.link{min-height:40px}
+dialog{max-width:min(360px,80vw);border:1px solid var(--line);border-radius:14px;color:var(--ink);background:var(--card);overflow-wrap:anywhere}
+dialog::backdrop{background:#0006}button.danger{color:var(--error)}
 </style></head><body><main>
 <nav><button id="back" class="link">‹ 管理实例</button></nav><h1>服务端更新</h1>
 <div class="actions"><select id="channel" aria-label="更新渠道"><option value="installed">沿用各自渠道</option><option value="main">使用 main</option><option value="stable">使用 stable</option></select>
 <button id="check">检查并准备全部</button><button id="check-selected" disabled>检查并准备所选</button></div>
 <p class="muted">仅为有变化的安装准备更新。确认后会重启该安装下原先运行的实例。</p>
 <div id="list"></div><button class="primary" id="apply" disabled>确认更新已就绪的安装</button><p role="status" id="message"></p>
+<dialog id="discard" aria-labelledby="discard-title"><h2 id="discard-title">放弃已准备的更新？</h2>
+<p id="discard-target"></p><p>将清理本次准备的文件，已安装版本不变。</p>
+<div class="actions"><button id="keep" autofocus>保留</button><button class="danger" id="confirm-discard">确认放弃</button></div></dialog>
 </main><script src="server-updates.js"></script></body></html>
