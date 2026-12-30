@@ -23,6 +23,10 @@ public class ClientActivity extends Activity {
     private static final String PROBE = "/focus-connect.txt";
     private final boolean legacy = this instanceof LegacyClientActivity;
     private String id, origin, name, link, ticket = "";
+    private SshConnection ssh;
+    private JSONObject sshMetadata;
+    private boolean sshLoginNeeded, sshParked;
+    private Runnable pendingFileResult;
     private boolean sso, probe, attempted, rejected, foreground, retryNeeded, remember, manual;
     private int backoff, generation, renderFailures;
     private long lastReauth;
@@ -62,6 +66,13 @@ public class ClientActivity extends Activity {
             name = site.getString("name"); sso = site.optBoolean("sso");
             link = getIntent().getStringExtra("link"); getIntent().removeExtra("link");
             if (!id.equals(getSharedPreferences("instances", MODE_PRIVATE).getString("active", ""))) { finish(); return; }
+            if (SshSite.enabled(site)) {
+                sshMetadata = site.getJSONObject("ssh");
+                ssh = new SshConnection(this,site,false,new SshConnection.Events() {
+                    public void ready(String cookie) { sshReady(cookie); }
+                    public void failed(String reason, boolean terminal) { sshFailed(reason,terminal); }
+                });
+            }
             if (legacy) WebView.setDataDirectorySuffix(id);
             else PageSlots.attached(this);
         } catch (Exception e) { finish(); return; }
@@ -222,6 +233,7 @@ public class ClientActivity extends Activity {
         }
     }
     private void retireView() {
+        pendingFileResult = null;
         if(savedChat!=null) savedChat.reconnect();
         checkingScreen=false; generation++; ticket = ""; pendingBack = null;
         if (apkUpdate != null) apkUpdate.cancel();
@@ -237,9 +249,87 @@ public class ClientActivity extends Activity {
         supplied = null; basicIdentityChanged = false;
         notice.setVisibility(View.GONE);
         showOpening();
+        if (ssh != null) {
+            sshLoginNeeded = sshParked = false;
+            ssh.open(true, sshCookies().getCookie(origin + "/"));
+            return;
+        }
         if (origin.startsWith("http://")) { showPage(); return; }
         createView(false);
         web.loadUrl(origin + PROBE);
+    }
+
+    private CookieManager sshCookies() {
+        return legacy ? CookieManager.getInstance()
+            : androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(id).getCookieManager();
+    }
+
+    private void resumeSshPage() {
+        if (!foreground || !selected || web == null || rejected) return;
+        if (pendingFileResult != null) {
+            Runnable deliver = pendingFileResult;
+            pendingFileResult = null;
+            deliver.run();
+        }
+        if (sshParked) {
+            sshParked = false;
+            web.evaluateJavascript("window.__focusSetTabActive?.(true)", null);
+        }
+        signal("resume");
+        if (sshLoginNeeded) main.post(this::sshRenew);
+    }
+
+    private void sshReady(String cookie) {
+        if (!selected || isFinishing() || isDestroyed()) return;
+        notice.setVisibility(View.GONE);
+        if (cookie == null) {
+            if (probe) openProbe(false);
+            else { resumeSshPage(); if (!ticket.isEmpty()) setNativeSwitcher(false); }
+            return;
+        }
+        int epoch = generation;
+        CookieManager jar = sshCookies();
+        jar.setCookie(origin + "/", cookie, ok -> {
+            if (epoch != generation || !selected || isDestroyed()) return;
+            if (!ok) { sshFailed("无法保存此实例的会话，请检查系统 WebView。",true); return; }
+            jar.flush();
+            showPage();
+        });
+    }
+
+    private void sshFailed(String reason, boolean terminal) {
+        if (!selected || isFinishing() || isDestroyed()) return;
+        if (pendingFileResult != null) { pendingFileResult = null; files.cancel(); }
+        if (terminal) {
+            rejected = true;
+            retryNeeded = sshLoginNeeded = false;
+            ssh.pause();
+            main.removeCallbacks(retry);
+            lockRecords();
+            retireView();
+            if (openingMessage != null) openingMessage.setText("「" + name + "」未连接");
+        } else if (savedChat != null) savedChat.networkFailure();
+        banner(reason + (terminal ? " 可在管理实例中编辑 SSH 配置。" : " 正在重试。"),
+            "重试连接", () -> openProbe(false));
+    }
+
+    private void sshRenew() {
+        if (!sshLoginNeeded || !foreground || !selected || rejected || probe || web == null || switching) return;
+        if (lastReauth != 0 && SystemClock.elapsedRealtime() - lastReauth < 5000) {
+            banner("需要重新验证 Focus 会话。","重新连接",() -> openProbe(false));
+            return;
+        }
+        int epoch = generation;
+        web.evaluateJavascript("window.__focusCanRebuild?.() === true && (dispatchEvent(new Event('focus-host-pause')),true)",
+            value -> {
+                if (epoch != generation || !selected || !foreground || !sshLoginNeeded || rejected) return;
+                if ("true".equals(value)) {
+                    lastReauth = SystemClock.elapsedRealtime();
+                    openProbe(false);
+                } else {
+                    banner("Focus 会话已结束，请先核对未完成的操作。","重新连接",() -> openProbe(false));
+                }
+            });
     }
 
     private void showPage() {
@@ -332,7 +422,14 @@ public class ClientActivity extends Activity {
                     networkFailure("无法连接入口 (" + error.getErrorCode() + ")，等待网络恢复。");
             }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest req, WebResourceResponse res) {
-                if (epoch != generation || !req.isForMainFrame()) return;
+                if (epoch != generation) return;
+                if (ssh != null && page && res.getStatusCode() == 401
+                        && Site.sameOrigin(req.getUrl().toString(),origin)
+                        && req.getUrl().getPath().startsWith("/api/")) {
+                    sshLoginNeeded = true;
+                    main.postDelayed(() -> { if (epoch == generation) sshRenew(); },350);
+                }
+                if (!req.isForMainFrame()) return;
                 if (page && origin.startsWith("https://") && res.getStatusCode() == 401 && Site.root(req.getUrl().toString(), origin)) {
                     reauthenticate(v, true); return;
                 }
@@ -397,7 +494,11 @@ public class ClientActivity extends Activity {
                             if (data.has("thread") && !"lifecycle".equals(operation) && !"closed".equals(operation) && !"revert".equals(operation)
                                 && !presentation.getString("thread","").equals(data.getString("thread"))) { result.cancel(); return true; }
                             result.confirm(records.request(false,id,origin,operation,data));
-                            if ("auth".equals(operation)) recordScopeConfirmed = true;
+                            if ("auth".equals(operation)) { recordScopeConfirmed = true; sshLoginNeeded = false; }
+                            if (ssh != null && ("lock".equals(operation) || "revoke".equals(operation))) {
+                                sshLoginNeeded = true;
+                                main.postDelayed(() -> { if (epoch == generation) sshRenew(); },350);
+                            }
                             if ("lock".equals(operation) || "revoke".equals(operation)) recordScopeConfirmed=false;
                             if ("auth".equals(operation) || "lock".equals(operation) || "revoke".equals(operation) || "revert".equals(operation)) checkSavedAccess();
                             if (reader != null && ("lifecycle".equals(operation) || "closed".equals(operation) || "revert".equals(operation)))
@@ -517,10 +618,17 @@ public class ClientActivity extends Activity {
         if (web != null && !probe && Site.root(web.getUrl(), origin))
             web.evaluateJavascript("if(window.__focusMobile)dispatchEvent(new Event('focus-host-" + event + "'))", null);
     }
-    @Override protected void onResume() { super.onResume(); foreground = true; checkSavedAccess(); if (web != null) web.onResume(); signal("resume"); if (retryNeeded) main.post(retry); }
+    @Override protected void onResume() {
+        super.onResume(); foreground = true; checkSavedAccess();
+        if (web != null) web.onResume();
+        if (ssh == null) signal("resume");
+        else if (selected && ssh.foreground()) resumeSshPage();
+        if (retryNeeded) main.post(retry);
+    }
     @Override protected void onPause() { if(reader!=null) reader.cancelCheck(); foreground = false; pendingBack = null; if (drawer != null) drawer.disarmExit(); main.removeCallbacks(retry); signal("pause"); if (web != null) web.onPause(); super.onPause(); }
     @Override protected void onStop() {
         super.onStop();
+        if (ssh != null) ssh.background();
         if (!selected && !isFinishing()) moveTaskToBack(true);
     }
     private void showDrawer(String theme, boolean fromRootBack) {
@@ -537,6 +645,7 @@ public class ClientActivity extends Activity {
         closeRecords();
         try {
             JSONObject site = new JSONObject().put("id",id).put("name",name).put("origin",origin);
+            if (sshMetadata != null) site.put("ssh", sshMetadata);
             reader = new RecordsPanel(this,surface,records,new JSONArray().put(site),id,thread,(op,value) -> {
                 if (!selected || !foreground) return;
                 if ("back".equals(op)) { sendReaderAction(value); closeRecords(); }
@@ -590,6 +699,7 @@ public class ClientActivity extends Activity {
         if (!switching) return;
         switching = false;
         if (!retained) { setNativeSwitcher(false); retireView(); }
+        if (ssh != null) ssh.pause();
         if (!legacy && !switchTarget.isEmpty()) {
             SharedPreferences prefs = getSharedPreferences("instances", MODE_PRIVATE);
             try {
@@ -621,7 +731,13 @@ public class ClientActivity extends Activity {
                 if (renamed && !ticket.isEmpty() && Site.root(web.getUrl(), origin))
                     web.evaluateJavascript("if(window.__focusMobile?.ticket===" + JSONObject.quote(ticket) + "){window.__focusMobile.name=" + JSONObject.quote(name)
                         + ";dispatchEvent(new Event('focus-host-ready'))}", null);
-                if (wasParked) web.evaluateJavascript("window.__focusSetTabActive?.(true)", null);
+                if (wasParked) {
+                    if (ssh == null) web.evaluateJavascript("window.__focusSetTabActive?.(true)", null);
+                    else {
+                        sshParked = true;
+                        if (ssh.foreground()) resumeSshPage();
+                    }
+                }
             }
         } catch (Exception e) { finish(); }
     }
@@ -658,13 +774,22 @@ public class ClientActivity extends Activity {
             else if ("0".equals(reply)) browserBack();
         });
     }
-    @Override protected void onActivityResult(int code, int result, Intent data) { super.onActivityResult(code,result,data); if (code == ApkUpdate.INSTALL_PERMISSION) apkUpdate.permissionResult(); else files.result(code,result,data); }
-    void releaseTask() { selected = false; retireView(); finishAndRemoveTask(); }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code,result,data);
+        if (code == ApkUpdate.INSTALL_PERMISSION) { apkUpdate.permissionResult(); return; }
+        // A long stay in the system picker can outlive the background SSH grace period.
+        // Deliver the URI once the tunnel is back, before the page starts the transfer.
+        if (ssh != null && selected && result == RESULT_OK && files.needsNetwork(code) && !ssh.foreground()) {
+            pendingFileResult = () -> files.result(code,result,data);
+        } else files.result(code,result,data);
+    }
+    void releaseTask() { selected = false; retireView(); if (ssh != null) ssh.close(); finishAndRemoveTask(); }
 
     @Override protected void onDestroy() {
         closeSavedChat(); closeRecords(); if (records != null) records.close();
         main.removeCallbacksAndMessages(null); retireView(); if (files != null) files.dispose();
         if (pages != null) pages.finishOpening();
+        if (ssh != null) ssh.close();
         PageSlots.detached(this);
         super.onDestroy();
         if (legacy) android.os.Process.killProcess(android.os.Process.myPid());

@@ -17,7 +17,7 @@ Codex 后端，查看和继续同一线程。Web 默认开启，飞书按需启�
 | 入口 | 作用 | 什么时候用 |
 | --- | --- | --- |
 | Focus Web | 浏览器对话与线程管理 | 本机访问，或经 SSH 转发、可信 HTTPS 反向代理远程访问 |
-| Focus 手机客户端 | 在独立的 Android WebView 或鸿蒙 ArkWeb 窗口使用 Focus Web | 手机切换多个 HTTPS 实例、保存可选的 HTTP Basic 凭据、恢复对话和草稿。Android 可在当前实例检查和下载安装包。[构建、安装与验收](mobile/README.md) |
+| Focus 手机客户端 | 在独立的 Android WebView 或鸿蒙 ArkWeb 窗口使用 Focus Web | 手机切换多个 HTTPS 实例、保存可选的 HTTP Basic 凭据、恢复对话和草稿。Android 还可通过内置 SSH 访问实例，在当前实例检查和下载安装包。[构建、安装与验收](mobile/README.md) |
 | `focus` / `fcodex` | 接入同一实例后端的 Codex TUI | 在终端中查看和继续同一线程 |
 | 飞书聊天命令（可选） | 已绑定线程的聊天入口 | 在飞书里提问、切线程、改当前会话设置 |
 | `focusctl` | 本地管理命令 | 配置、启停、实例、线程、会话绑定与清理 |
@@ -115,7 +115,10 @@ focusctl web token list
 创建时只显示一次完整链接。请通过安全渠道交给对应的人，并保存在密码管理器中。**持有链接且能连到
 Gateway 的人可以完整操作实例，包括下载服务账户可读的普通文件。** 备注名只方便管理。
 
-假设链接指向 `127.0.0.1:8766`，协作者在自己电脑上建立 SSH 本地转发，再打开收到的链接。
+Android 1.18 起可在 Focus Mobile 选择「添加实例 → 通过 SSH 添加」，导入专用私钥并粘贴协作者链接。
+首次登录前请核对 SSH 主机指纹。详见[在 Android 上使用 SSH](mobile/README.md#在-android-上使用-ssh)。
+
+在电脑上，假设链接指向 `127.0.0.1:8766`，协作者建立 SSH 本地转发，再打开收到的链接。
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8766:127.0.0.1:8766 user@host

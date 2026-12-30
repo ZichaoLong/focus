@@ -15,7 +15,8 @@ final class UpdateConnection {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
     private final String siteId, origin, probe, agent, id;
-    private final JSONObject call;
+    private final JSONObject call, entry;
+    private SshConnection ssh;
     private final boolean named;
     private final Consumer<String> done;
     private final Runnable timeout = () -> fail("连接超时，稍后核对服务端记录");
@@ -23,15 +24,28 @@ final class UpdateConnection {
     private boolean probing = true, challenged, sent;
 
     UpdateConnection(Context context, JSONObject site, JSONObject call, boolean named, Consumer<String> done) {
-        this.context = context; this.call = call; this.named = named; this.done = done;
+        this.entry = site; this.context = context; this.call = call; this.named = named; this.done = done;
         siteId = site.optString("id"); origin = Site.entry(site.optString("origin")); id = call.optString("id");
         probe = origin + "/focus-connect.txt"; agent = origin + "/focus-update.html";
     }
 
     void start() {
-        main.postDelayed(timeout, 15000);
         probing = origin.startsWith("https:");
-        load();
+        if (!SshSite.enabled(entry)) { main.postDelayed(timeout,15000); load(); return; }
+        try {
+            ssh = new SshConnection(context,entry,true,new SshConnection.Events() {
+                public void ready(String unused) {
+                    main.removeCallbacks(timeout);
+                    main.postDelayed(timeout,15000);
+                    load();
+                }
+                public void failed(String reason, boolean terminal) {
+                    finish(terminal ? "{\"needs_entry\":true,\"error\":" + JSONObject.quote(reason) + "}" : error(reason));
+                }
+            });
+            main.postDelayed(timeout,25000);
+            ssh.open(false,null);
+        } catch (Exception invalid) { finish(error("无法连接 SSH 入口。")); }
     }
 
     private void load() {
@@ -140,11 +154,15 @@ final class UpdateConnection {
     static String error(String message) {
         return "{\"error\":" + JSONObject.quote(message) + "}";
     }
-    private void fail(String message) { if (web != null) finish(error(message)); }
+    private void fail(String message) { if (web != null || ssh != null) finish(error(message)); }
     private void finish(String result) { close(); done.accept(result); }
     private void disposeView() {
         WebView old = web; web = null;
         if (old != null) { old.stopLoading(); old.destroy(); }
     }
-    void close() { main.removeCallbacksAndMessages(null); disposeView(); }
+    void close() {
+        main.removeCallbacksAndMessages(null);
+        disposeView();
+        if (ssh != null) { ssh.close(); ssh = null; }
+    }
 }

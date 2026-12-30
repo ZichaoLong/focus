@@ -12,6 +12,16 @@ A rejected credential requires user correction. A timeout preserves credentials.
 protection space. The entry can be reverified when the live page encounters a challenge. Focus cookies, registration,
 trusted proxy proof and mutation admission follow the external-access and wire contracts.
 
+## Built-in SSH on Android
+
+Starting with Android 1.18, an SSH entry can point to Focus HTTP on the deployment host's loopback interface. The phone needs a direct route to SSH. The client uses public-key authentication and opens only `direct-tcpip` channels to the chosen loopback address and port. The user must verify and accept the SHA-256 fingerprint of the SSH host key before the first login. A changed fingerprint stops automatic connection until the user edits the entry and verifies the replacement. Changing the host, SSH account, port, forwarding destination or fingerprint creates a new local identity and clears the previous credentials, page data and offline records.
+
+The private key, passphrase and long-lived token from the [collaborator link](../decisions/focus-web-external-access.md#41-collaborator-login-links) are stored in an encrypted, app-private file excluded from backups. Android Keystore manages the encryption key. Authenticated associated data binds the instance ID, phone origin, SSH endpoint, forwarding destination and fingerprint. These secrets stay out of the instance list, intents, logs and WebView. Deleting the entry clears the local copy. The respective issuers control expiration and revocation on the server.
+
+Each entry has a separate `127.0.0.1` port and WebView storage. Exclusive binding must succeed before a page loads. The listener remains reserved while the page exists and refuses new connections while SSH is disconnected. Other local processes reaching that port still need independent Focus authentication. Native code sends the token directly to `/api/auth/bootstrap` over the verified SSH channel and installs only the expected local HttpOnly session cookie in that profile. Registration, CSRF and WebSocket checks still apply.
+
+Parking a page releases its SSH connection. Idle connections close after about 30 seconds in the background. Foregrounding or changing networks reconnects as needed. Automatic sign-in after session expiry requires the Web client to confirm that the document can safely be rebuilt. A rejected login stops automatic retries. Recovery never replays business operations. Batch updates and offline record checks use the entry's forwarding and existing session, prompting the user to open the entry when sign-in is required.
+
 ## Host protocol v1
 
 The `focusApp` URL query asks the root page to wait briefly for negotiation. The host checks its exact top-level origin,

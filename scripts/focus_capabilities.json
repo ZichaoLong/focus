@@ -4074,6 +4074,107 @@
         "source-context"
       ]
     },
+    "focus-mobile-android-ssh": {
+      "entry": [
+        {
+          "path": "mobile/android/src/org/focus/mobile/MainActivity.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/InstanceDrawer.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/ClientActivity.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/UpdateConnection.java"
+        }
+      ],
+      "owner": [
+        {
+          "path": "mobile/android/src/org/focus/mobile/SshEditor.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/SshTarget.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/SshSite.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/BasicVault.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/SshConnection.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/SshTransport.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/SshBootstrap.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/FileExchange.java"
+        },
+        {
+          "path": "mobile/android/src/org/focus/mobile/PageSlots.java"
+        }
+      ],
+      "contract": [
+        {
+          "path": "docs/contracts/focus-mobile.zh-CN.md",
+          "heading": "Android 内置 SSH"
+        },
+        {
+          "path": "docs/decisions/focus-web-external-access.zh-CN.md",
+          "heading": "4.1 协作者登录链接"
+        }
+      ],
+      "focused-test": [
+        {
+          "runner": "pytest",
+          "targets": [
+            "tests/web_runtime/test_web_tokens.py",
+            "tests/test_web_gateway_request_admission.py"
+          ]
+        }
+      ],
+      "sentinel": [
+        {
+          "runner": "pytest",
+          "targets": [
+            "tests/test_web_auth.py",
+            "tests/test_web_gateway_trusted_proxy.py",
+            "tests/test_publish_android.py"
+          ]
+        },
+        {
+          "runner": "vitest",
+          "targets": [
+            "web/test/focus-mobile-host.test.ts",
+            "web/test/focus-reconnect-browser.test.ts"
+          ]
+        }
+      ],
+      "guard": [
+        "source-context",
+        "web-wire"
+      ],
+      "platform-check": [
+        "android-build",
+        {
+          "path": "mobile/README.md",
+          "heading": "Android SSH 验收"
+        },
+        {
+          "path": "mobile/tests/SshTransportTest.java"
+        },
+        {
+          "path": "mobile/tests/emulator_gateway.py"
+        },
+        {
+          "path": "mobile/tests/android_webview_smoke.py"
+        }
+      ]
+    },
     "focus-mobile-distribution": {
       "entry": [
         {

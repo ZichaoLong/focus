@@ -71,7 +71,7 @@ final class InstanceDrawer {
             LinearLayout details = new LinearLayout(owner); details.setOrientation(LinearLayout.VERTICAL);
             details.setPadding(dp(12), dp(10), dp(6), dp(10));
             TextView title = new TextView(owner); title.setText(site.optString("name")); title.setTextSize(16); title.setTextColor(foreground);
-            TextView address = new TextView(owner); address.setText(site.optString("origin")); address.setTextSize(12); address.setTextColor(muted);
+            TextView address = new TextView(owner); address.setText(SshSite.description(site)); address.setTextSize(12); address.setTextColor(muted);
             address.setSingleLine(true); address.setEllipsize(android.text.TextUtils.TruncateAt.END);
             details.addView(title); details.addView(address);
             row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
@@ -80,7 +80,7 @@ final class InstanceDrawer {
                 bg.setColor(accent); bg.setCornerRadius(dp(10)); row.setBackground(bg);
                 row.addView(label("✓", 16, foreground)); row.setSelected(true);
             }
-            row.setContentDescription(site.optString("name") + (selected ? "，当前实例" : "") + "\n" + site.optString("origin"));
+            row.setContentDescription(site.optString("name") + (selected ? "，当前实例" : "") + "\n" + SshSite.description(site));
             row.setFocusable(true);
             row.setOnClickListener(v -> { dismiss(); if (!selected) switchTo.accept(id); });
             list.addView(row);

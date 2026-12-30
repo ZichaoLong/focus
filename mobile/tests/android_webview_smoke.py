@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 from urllib.parse import urlsplit
 import uuid
+from xml.etree import ElementTree
 
 import aiohttp
 
@@ -65,8 +66,23 @@ async def wait_for(ws, expression):
             await asyncio.sleep(.25)
 
 
+def ssh_origin(adb, remote):
+    prefs = ElementTree.fromstring(adb("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/instances.xml"))
+    active = prefs.findtext("./string[@name='active']")
+    entries = json.loads(prefs.findtext("./string[@name='list']"))
+    site = next(e for e in entries if e["id"] == active)
+    ssh = site["ssh"]
+    if (ssh["host"] != "10.0.2.2" or ssh["remote"] != "127.0.0.1"
+            or ssh["web"] != urlsplit(remote).port or urlsplit(site["origin"]).hostname != "127.0.0.1"):
+        raise ValueError("Open the SSH entry for the isolated loopback fixture first")
+    assert "fwt1." not in json.dumps(entries)
+    return site["origin"]
+
+
 async def smoke(args):
     entries = json.loads((args.lab / "instances.json").read_text())
+    if args.ssh:
+        args.entry = len(entries) - 1
     if not 0 <= args.entry < len(entries):
         raise ValueError("Choose an entry index from the fixture")
     origin = entries[args.entry]["origin"]
@@ -74,10 +90,12 @@ async def smoke(args):
     expected_host = "127.0.0.1" if local else "10.0.2.2"
     if urlsplit(origin).hostname != expected_host or not args.serial.startswith("emulator-"):
         raise ValueError("Expected the loopback fixture and a dedicated Android emulator")
-    if (args.cycle_network or args.wait_session_expiry) and local:
-        raise ValueError("Choose a trusted-proxy HTTPS entry for network and automatic reauthorization checks")
+    if (args.cycle_network or args.wait_session_expiry) and local and not args.ssh:
+        raise ValueError("Choose a trusted-proxy HTTPS entry or --ssh for automatic recovery checks")
 
     adb = emulator_adb(args.adb, args.serial)
+    if args.ssh:
+        origin = ssh_origin(adb, origin)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
         launch(adb)
         port, ws = await attach(session, adb, origin)
@@ -132,7 +150,33 @@ async def smoke(args):
                 await ws.close()
                 adb("forward", "--remove", "tcp:" + port)
 
-        if args.wait_session_expiry:
+        if args.wait_session_expiry and args.ssh:
+            # Native reauthentication replaces the WebView, including its debugging socket.
+            port, ws = await attach(session, adb, origin)
+            try:
+                await wait_for(ws, check)
+                document_start = await evaluate(ws, "performance.timeOrigin")
+                await ws.send_json({"id": 4, "method": "Network.enable"})
+                async with asyncio.timeout(135):
+                    while True:
+                        event = await ws.receive_json()
+                        if event.get("method") == "Network.webSocketFrameReceived":
+                            if json.loads(event["params"]["response"]["payloadData"]).get("type") == "session_expired":
+                                break
+            finally:
+                await ws.close()
+                adb("forward", "--remove", "tcp:" + port)
+            await asyncio.sleep(4)
+            port, ws = await attach(session, adb, origin)
+            try:
+                await wait_for(ws, check)
+                assert await evaluate(ws, "performance.timeOrigin") != document_start
+                assert await evaluate(ws, "!location.hash && !document.cookie && !JSON.stringify(localStorage).includes('fwt1.')")
+                print("SSH reauthenticated after session expiry and restored the draft.", flush=True)
+            finally:
+                await ws.close()
+                adb("forward", "--remove", "tcp:" + port)
+        elif args.wait_session_expiry:
             port, ws = await attach(session, adb, origin)
             try:
                 await wait_for(ws, check)
@@ -198,7 +242,7 @@ async def smoke(args):
                 await wait_for(ws, probe + ".then(status=>status===200)")
                 assert await evaluate(ws, "performance.timeOrigin") == document_start
                 await wait_for(ws, check)
-                print("Emulator airplane mode interrupted HTTPS; the same document and draft resumed with WebSocket 101/hello.", flush=True)
+                print("Emulator airplane mode interrupted access. The same document and draft resumed with WebSocket 101/hello.", flush=True)
             finally:
                 await ws.close()
                 adb("forward", "--remove", "tcp:" + port)
@@ -209,7 +253,8 @@ if __name__ == "__main__":
     parser.add_argument("--serial", required=True)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--entry", type=int, default=0)
+    parser.add_argument("--ssh", action="store_true", help="check the selected SSH entry for the local fixture")
     parser.add_argument("--cycle-network", action="store_true", help="cycle system airplane mode on the dedicated emulator")
-    parser.add_argument("--wait-session-expiry", action="store_true", help="observe trusted-proxy recovery with fixture --session-lifetime 60")
+    parser.add_argument("--wait-session-expiry", action="store_true", help="observe automatic recovery with fixture --session-lifetime 60")
     parser.add_argument("lab", type=Path)
     asyncio.run(smoke(parser.parse_args()))

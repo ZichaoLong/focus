@@ -18,6 +18,7 @@ from bot.web_runtime.gateway import WebGateway, WebGatewayConfig, WebGatewayPort
 from bot.stores.web_gateway_runtime_store import WebGatewayRuntimeStore
 from bot.stores.data_retention_store import DataRetentionStore
 from bot.data_retention import DataRetentionService
+from bot.web_token_contract import new_web_token, web_token_verifier
 from tests.web_runtime.harness import WebRuntimeControllerHarness
 
 
@@ -27,7 +28,7 @@ def port():
         return sock.getsockname()[1]
 
 
-def serve(lab, disconnect_grace, forward_port, session_lifetime, second_basic, https_count, navigation, records=False):
+def serve(lab, disconnect_grace, forward_port, session_lifetime, second_basic, https_count, navigation, records=False, ssh=False):
     if not (ROOT / "bot/web_assets/dist/focus-connect.txt").is_file():
         raise SystemExit("Build web/ before running the emulator fixture")
     prefix = "https://10.0.2.2:"
@@ -86,6 +87,12 @@ def serve(lab, disconnect_grace, forward_port, session_lifetime, second_basic, h
             record = WebGatewayRuntimeStore(runtime.workspace.parent).load()
             assert record is not None
             (lab / "local-link.txt").write_text(endpoint + "/#token=" + record.bootstrap_token)
+            if ssh:
+                token = new_web_token()
+                gateway.manage_web_tokens("web/token/create", {
+                    "name": "emulator", "verifier": web_token_verifier(token), "ttl_seconds": 3600,
+                })
+                (lab / "ssh-link.txt").write_text(endpoint + "/#token=" + token)
             entries.append({"origin": endpoint, "password": ""})
             continue
         proof = secrets.token_urlsafe(32)
@@ -151,5 +158,7 @@ if __name__ == "__main__":
                         help="number of HTTPS entries for page retention and LRU tests")
     parser.add_argument("--navigation", action="store_true", help="add an isolated redirected article, sign-in round trip and nested file")
     parser.add_argument("--records", action="store_true", help="serve long paginated transcripts with two groups of 80 tools")
+    parser.add_argument("--ssh", action="store_true", help="write a one-hour test collaborator link to ssh-link.txt")
     args = parser.parse_args()
-    serve(args.lab.resolve(), args.disconnect_grace, args.basic_forward_port, args.session_lifetime, args.second_basic, args.https_count, args.navigation, args.records)
+    serve(args.lab.resolve(), args.disconnect_grace, args.basic_forward_port, args.session_lifetime,
+          args.second_basic, args.https_count, args.navigation, args.records, args.ssh)

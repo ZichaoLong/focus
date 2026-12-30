@@ -17,6 +17,7 @@ public final class MainActivity extends Activity {
     private PageSlots pages;
     private String returnInstance = "";
     private ManagerStyle ui;
+    private SshEditor sshEditor;
 
     @Override public void onCreate(Bundle state) {
         ui = new ManagerStyle(this);
@@ -114,8 +115,8 @@ public final class MainActivity extends Activity {
             ui.clickable(entry, current ? ui.tint : ui.card, () -> open(site, "")); ui.pad(entry, 12, 10);
             if (current) entry.addView(ui.text("当前实例", 12, ui.accent, true));
             entry.addView(ui.text(site.optString("name"), 18, ui.ink, true));
-            entry.addView(ui.text(site.optString("origin"), 14, ui.muted, false));
-            entry.setContentDescription(site.optString("name") + "\n" + site.optString("origin"));
+            entry.addView(ui.text(SshSite.description(site), 14, ui.muted, false));
+            entry.setContentDescription(site.optString("name") + "\n" + SshSite.description(site));
             row.addView(entry, new LinearLayout.LayoutParams(0, -2, 1));
             Button more = new Button(this); more.setText("⋮"); more.setContentDescription("管理 " + site.optString("name"));
             more.setTextColor(ui.ink); more.setTextSize(20); more.setBackgroundResource(android.R.drawable.list_selector_background);
@@ -124,7 +125,7 @@ public final class MainActivity extends Activity {
                 PopupMenu menu = new PopupMenu(this, more);
                 menu.getMenu().add("重新连接").setOnMenuItemClickListener(item -> { launch(site, "", true); return true; });
                 menu.getMenu().add("编辑").setOnMenuItemClickListener(item -> { edit(index); return true; });
-                menu.getMenu().add("使用 Focus 授权链接").setOnMenuItemClickListener(item -> { authorize(site); return true; });
+                if (!SshSite.enabled(site)) menu.getMenu().add("使用 Focus 授权链接").setOnMenuItemClickListener(item -> { authorize(site); return true; });
                 menu.getMenu().add("删除").setOnMenuItemClickListener(item -> {
                     new AlertDialog.Builder(this).setMessage("删除这个实例及此 App 保存的凭据和页面数据？")
                         .setNegativeButton("取消", null).setPositiveButton("删除", (d,w) ->
@@ -145,6 +146,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == SshEditor.PICK_KEY && result == RESULT_OK && data != null && sshEditor != null)
+            sshEditor.picked(data.getData());
         if ((code == 24 || code == 25) && result == RESULT_OK && data != null)
             setIntent(new Intent().setAction(PICK).putExtra("return-instance", returnInstance)
                 .putExtra("target", data.getStringExtra("site")).putExtra("recordThread",data.getStringExtra("recordThread")));
@@ -159,6 +162,7 @@ public final class MainActivity extends Activity {
         catch (JSONException invalid) { throw new IllegalStateException(invalid); }
         getSharedPreferences("server-updates", MODE_PRIVATE).edit().remove(id).apply();
         BasicVault.erase(this, id);
+        if (SshSite.enabled(site)) SshSite.erase(this,id);
         deleteSharedPreferences("page-" + id);
         removeTree(new File(getApplicationInfo().dataDir, "app_webview_" + id));
     }
@@ -169,10 +173,39 @@ public final class MainActivity extends Activity {
         file.delete();
     }
 
+    private void editSsh(int index, JSONObject old) {
+        try {
+            sshEditor = new SshEditor(this,ui,sites,old,entry -> {
+                try {
+                    JSONArray next = new JSONArray(sites.toString());
+                    if (index < 0) next.put(entry); else next.put(index,entry);
+                    if (!prefs.edit().putString("list",next.toString()).commit()) return false;
+                    sites = next;
+                    if (index >= 0) {
+                        if (entry.getString("id").equals(old.getString("id"))) {
+                            pages.retireInstance(entry.getString("id"));
+                        } else forget(old);
+                    }
+                    render();
+                    return true;
+                } catch (JSONException invalid) { return false; }
+            }, () -> sshEditor = null);
+        } catch (Exception invalid) { Views.message(this,"无法读取 SSH 配置。"); }
+    }
+
     private void edit(int index) {
         JSONObject old = index < 0 ? new JSONObject() : sites.optJSONObject(index);
+        if (SshSite.enabled(old)) { editSsh(index,old); return; }
         LinearLayout form = Views.column(this);
         ui.pad(form, 22, 12);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(index < 0 ? "添加实例" : "编辑实例")
+            .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        if (index < 0) {
+            form.addView(ui.button("通过 SSH 添加",false,() -> {
+                dialog.dismiss(); editSsh(index, old);
+            }));
+            ui.gap(form,12);
+        }
         form.addView(ui.text("实例名称", 14, ui.muted, true));
         EditText name = Views.field(this, form, "名称", old.optString("name"));
         ui.gap(form, 12); form.addView(ui.text("访问地址", 14, ui.muted, true));
@@ -183,8 +216,7 @@ public final class MainActivity extends Activity {
         sso.setChecked(old.optBoolean("sso")); form.addView(sso);
         form.addView(ui.text("仅在入口需要跳到其他网站登录时开启。HTTP Basic 会在连接时询问。", 14, ui.muted, false));
         ScrollView fields = new ScrollView(this); fields.addView(form);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(index < 0 ? "添加实例" : "编辑实例").setView(fields)
-            .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.setView(fields);
         dialog.show();
         dialog.getButton(-1).setOnClickListener(v -> {
             try {

@@ -64,7 +64,22 @@ python scripts/focus_nav.py list --under mobile
 
 Basic 凭据只在 HTTPS 上响应。Basic 处理适用于首页、静态资源、API 和 WebSocket 共用同一个 HTTP 保护空间的入口。客户端在配置的站点上验证标准挑战，再由引擎为同保护空间的请求完成认证。成功前不会持久保存新输入的密码。网络故障保留已保存的凭据。删除实例清除该条目的安全凭据和 Focus 页面数据。网页登录的共享 IdP 仍可以保有自己的会话。
 
-只填写最终访问地址。HTTPS 代理直接连接 Focus、通过 SSH 访问远端 Focus，以及 Tailscale 的直连和 DERP 情况都由原部署处理。Focus 的 proxy proof 由服务器端代理提供。[Focus 外部访问合同](../docs/decisions/focus-web-external-access.zh-CN.md)
+使用已有 HTTPS 代理时只填写最终访问地址。代理到 Focus 的连接和 proxy proof 由服务器端处理。[Focus 外部访问合同](../docs/decisions/focus-web-external-access.zh-CN.md)
+
+### 在 Android 上使用 SSH
+
+Focus Mobile 安卓版 1.18 起可以自己建立 SSH 本地转发。原有的 HTTPS 实例、可信代理以及手工转发入口可以继续使用。手机所在网络须能直达 SSH 服务。需要 VPN 时请先连接。鸿蒙原生版仍使用现有入口。
+
+1. 部署者为每位可信协作者运行 `focusctl web token create --name alice --ttl 30d`，安全交付完整的 `http://127.0.0.1:端口/#token=…` 链接。可用 `--no-expiry` 替换 `--ttl 30d`。此处需要可重复登录的协作者链接。`web open --no-browser` 生成的一次性链接无法用于自动恢复。[签发和单独吊销](../README.md#给可信协作者发放-ssh-登录链接)
+2. 手机使用专用 SSH 密钥。请将公钥交给部署者，并确认 SSH 账户有权向链接中的部署机回环地址和端口做本地转发。账户可以与部署 Focus 的账户不同。建议用 `PermitOpen` 限制目标，并限制该密钥的其他用途。能以服务账户登录或读取其数据的人可能自行取得其他凭据。**协作者登录后可以完整操作实例。**
+3. 选「管理实例 → 添加实例 → 通过 SSH 添加」。填写名称、SSH 主机、端口和用户名，从系统文件选择器导入 OpenSSH Ed25519 或 RSA 私钥。加密私钥须填写私钥口令。粘贴协作者链接，核对自动填写的部署机 Focus 端口，点「验证并保存」。
+4. 通过可信渠道核对部署者提供的 SSH 主机公钥 SHA-256 指纹，确认一致再信任。保存时检查公钥登录和端口转发。回到列表打开实例时才使用协作者链接登录 Focus。手机本地端口由应用分配。若提示端口被占用，请先释放该端口再重试。
+
+重开应用会自动连接。临时断网后前台会重试。切走实例或退到后台一段时间会释放空闲 SSH 连接。会话过期时，能安全重建的页面自动重新登录。若有待核实的操作，先确认结果再重新连接。链接被拒绝后可在「⋮ → 编辑」粘贴新链接。管理页检查更新或离线记录要求登录时，先打开对应实例。
+
+同一入口只改名称、更换私钥或更换链接，可保留本机记录。更换主机、SSH 端口、用户名或转发目标须重新选择私钥和粘贴链接。服务使用动态端口时，建议先约定固定端口。主机指纹变化会停止连接，须重新核实后在编辑页确认。**保存新入口或更换指纹会清除旧页面、草稿和离线记录。**
+
+应用用 Android Keystore 中的密钥加密保存导入的私钥、口令和协作者凭据，方便自动重连。请保护设备解锁权限，另行保管或清理文件选择器中的私钥原件。删除实例只清除应用内的副本。手机丢失时请同时移除服务器上的对应 SSH 公钥并吊销 Focus 链接。此功能只为 Focus 建立转发，不提供终端、SFTP、跳板机、SSH 密码登录或常驻后台服务。
 
 ## 外链和系统返回
 
@@ -118,7 +133,7 @@ python mobile/android/build.py --sdk "$ANDROID_HOME"
 adb install -r mobile/android/build/focus-debug.apk
 ```
 
-首次构建下载 Google Maven 的 AndroidX WebKit 1.12.1 并校验 SHA-256。离线构建可传 `--webkit-aar /path/to/webkit-1.12.1.aar`。
+首次构建下载 Google Maven 的 AndroidX WebKit 1.12.1 和 Maven Central 的 JSch 2.28.10、Bouncy Castle bcprov-jdk18on 1.87。构建脚本校验每个文件的 SHA-256，APK 包含对应许可文本。离线构建可传 `--webkit-aar /path/to/webkit-1.12.1.aar`，并将 `jsch-2.28.10.jar`、`bcprov-jdk18on-1.87.jar` 放入 `mobile/android/build/`。
 
 输出 `mobile/android/build/focus-debug.apk`，支持 Android 9（API 28）及以上。也可把该 APK 下载到手机，通过系统安装器打开并按系统提示允许此下载来源。首次构建在本用户的 `.android/debug.keystore` 生成调试密钥。覆盖升级需使用已安装应用认可的签名或轮换链。独立发布时使用自己的密钥签署已对齐的 APK，口令由工具交互读取。
 
@@ -219,6 +234,27 @@ adb install -r mobile/android/build/focus-debug-test-ca.apk
 ```
 
 在该目录的 `instances.json` 读取两个临时地址和第一个入口的临时测试密码，用户名为 `tester`。第二个入口由测试代理放行。第三个条目用于本地模式测试，可用 `adb reverse tcp:<第三个条目的端口> tcp:<同一端口>` 建立模拟器回环通路，再通过 App 的「使用 Focus 授权链接」打开测试目录的 `local-link.txt`。每次重启测试服务会生成新的一次性链接。测试包有不同的 Android 包名和专用信任锚。系统选择器保存 Demo 线程里的 `sample.txt` 后可与测试目录中的文件比较 SHA-256。退出测试进程即可关闭测试入口。
+
+### Android SSH 验收
+
+使用上面的隔离网关，在启动 `emulator_gateway.py` 时增加 `--ssh --session-lifetime 60`。专用测试目录的 `ssh-link.txt` 包含一小时有效的协作者链接。仅在隔离环境开一个独立的回环 SSH 服务，使用临时主机密钥，只允许临时公钥登录和转发到该链接的回环端口。在专用模拟器安装经过 R8 压缩的 test-CA APK，按[配置说明](#在-android-上使用-ssh)连接 `10.0.2.2` 上的测试 SSH 服务。先核对主机指纹，使用带口令的 Ed25519 私钥和临时链接。打开实例后运行以下命令。
+
+```sh
+.venv/bin/python mobile/tests/android_webview_smoke.py --ssh --serial emulator-5554 --wait-session-expiry --cycle-network "$lab"
+```
+
+脚本检查页面、WebSocket、草稿、进程重启、会话到期和断网恢复。它会临时切换模拟器飞行模式。再用 RSA 私钥重复登录。测试拒绝错误口令、主机指纹变化、转发被禁、手机端口被占用、链接过期和单独吊销。核对未登录客户端直接访问该回环入口的 `/api/meta` 得到 401，切换到另一个实例可以独立使用。
+
+检查编辑、删除、离线记录和更新状态。使用默认的会话时长测试附件上传和下载。在系统文件选择器停留超过 30 秒，返回后核对只发起一次传输，下载文件与原文件的 SHA-256 相同。完成后清理模拟器和临时文件。
+
+完成构建后，可用 JDK 17 和 OpenSSH 的 `ssh-keygen` 在 Linux / macOS 上单独检查链接、私钥、端口与 Cookie 规则。
+
+```sh
+out=$(mktemp -d)
+src=mobile/android/src/org/focus/mobile
+javac -encoding UTF-8 -cp 'mobile/android/build/*' -d "$out" "$src"/SshTarget.java "$src"/SshTransport.java "$src"/SshBootstrap.java mobile/tests/SshTransportTest.java
+java -cp "$out:mobile/android/build/*" org.focus.mobile.SshTransportTest
+```
 
 ### Android 打印重试验收
 

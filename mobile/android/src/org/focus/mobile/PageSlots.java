@@ -192,8 +192,12 @@ final class PageSlots {
         }.run();
     }
 
-    void forget(String id) {
+    void retireInstance(String id) {
         for (int slot = 0; slot < ACTIVITIES.length; slot++) if (id.equals(instance(slot))) retire(slot);
+    }
+
+    void forget(String id) {
+        retireInstance(id);
         ProfileTransfer.snapshot(owner, id).delete();
         Set<String> pending = new HashSet<>(prefs.getStringSet("delete-profiles", Collections.emptySet()));
         pending.add(id);

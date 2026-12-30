@@ -85,6 +85,10 @@ final class FileExchange {
         });
     }
 
+    boolean needsNetwork(int code) {
+        return (code == 2 && upload != null) || (code == 3 && picker != null && verifiedSource == null);
+    }
+
     void result(int code, int resultCode, Intent intent) {
         boolean accepted = resultCode == Activity.RESULT_OK && intent != null;
         if (code == 2 && upload != null) {

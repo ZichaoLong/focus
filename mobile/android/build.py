@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Java WebView shell with the Android SDK and pinned AndroidX WebKit."""
+"""Build the Java WebView shell with the Android SDK and pinned dependencies."""
 
 import argparse
 import hashlib
@@ -29,19 +29,49 @@ def clean_source_revision():
     return revision if not changes else "working-tree"
 
 
-def webkit_dependency(path):
+SSH_JARS = {
+    "com/github/mwiede/jsch/2.28.10/jsch-2.28.10.jar":
+        "df69bf8c042e9335fdd11542eab6f27413105f4b9789c56f0ffaf5c72a2abc38",
+    "org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87.jar":
+        "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa",
+}
+
+
+def pinned_file(path, url, expected):
     if path.is_file():
         data = path.read_bytes()
     else:
-        with urlopen(WEBKIT, timeout=60) as response:
+        with urlopen(url, timeout=180) as response:
             data = response.read()
-    if hashlib.sha256(data).hexdigest() != WEBKIT_SHA256:
-        raise ValueError("AndroidX WebKit 1.12.1 checksum mismatch: " + str(path))
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("Dependency checksum mismatch: " + str(path))
     if not path.exists():
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as cache:
             cache.write(data)
         Path(cache.name).replace(path)
-    return zipfile.ZipFile(path)
+    return path
+
+
+def webkit_dependency(path):
+    return zipfile.ZipFile(pinned_file(path, WEBKIT, WEBKIT_SHA256))
+
+
+def ssh_dependencies(build, work):
+    # R8 targets API 28. Only use the base Java 8 classes, never desktop JDK overlays.
+    libraries = []
+    notices = {}
+    for artifact, digest in SSH_JARS.items():
+        name = Path(artifact).name
+        source = pinned_file(build / name, "https://repo.maven.apache.org/maven2/" + artifact, digest)
+        output = work / name
+        with zipfile.ZipFile(source) as jar, zipfile.ZipFile(output, "w") as base:
+            for entry in jar.namelist():
+                if entry.startswith("META-INF/LICENSE"):
+                    notices[f"META-INF/{name}/{Path(entry).name}"] = jar.read(entry)
+                if entry.endswith(".class") and not entry.startswith("META-INF/") and entry != "module-info.class":
+                    base.writestr(entry, jar.read(entry))
+        libraries.append(output)
+    return libraries, notices
 
 
 def main():
@@ -125,13 +155,14 @@ def main():
             webkit = Path(dependency.extract("classes.jar", work / "webkit"))
             keep = Path(dependency.extract("proguard.txt", work / "webkit"))
             license_text = dependency.read("META-INF/androidx/webkit/webkit/LICENSE.txt")
+        ssh, notices = ssh_dependencies(build, work)
         options = work / "BuildOptions.java"
         options.write_text("package org.focus.mobile; final class BuildOptions { "
                            "static final boolean SERVER_UPDATES = "
                            + ("false" if args.local_updates else "true") + "; }")
         run("javac", "-encoding", "UTF-8", "-source", "8", "-target", "8", "-bootclasspath",
             os.pathsep.join(map(str, (platform, tools / "core-lambda-stubs.jar"))),
-            "-classpath", webkit,
+            "-classpath", os.pathsep.join(map(str, (webkit, *ssh))),
             "-d", classes, options, *sorted((ROOT / "src").rglob("*.java")))
         jar = work / "classes.jar"
         with zipfile.ZipFile(jar, "w") as archive:
@@ -139,7 +170,7 @@ def main():
                 archive.write(cls, cls.relative_to(classes))
         run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.R8", "--release",
             "--min-api", "28", "--lib", platform, "--pg-conf", keep,
-            "--pg-conf", ROOT / "keep.pro", "--output", work, jar, webkit)
+            "--pg-conf", ROOT / "keep.pro", "--output", work, jar, webkit, *ssh)
         conversation = work / "conversation"
         subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "run", "build", "--", "--mode", "android-conversation", "--outDir", str(conversation)],
                        cwd=WEB, check=True, env={**os.environ, "VITE_FOCUS_LOCAL_DELIVERY": "1" if args.local_updates else "0"})
@@ -155,6 +186,8 @@ def main():
                 if asset.is_file():
                     archive.write(asset, "assets/conversation/" + asset.relative_to(conversation).as_posix())
             archive.writestr("META-INF/androidx/webkit/LICENSE.txt", license_text)
+            for path, notice in notices.items():
+                archive.writestr(path, notice)
         result = build / (name + ".apk")
         aligned = work / "aligned.apk"
         run(tools / ("zipalign" + suffix), "-p", "-f", "4", apk, aligned)
