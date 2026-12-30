@@ -1084,6 +1084,9 @@ wake check. A missing registration returns `document_unregistered`. A replaced c
 reload once after a lost registration or expired Focus session. A persisted allowance limits this to once per minute.
 Pending submissions, locked approvals, unknown memory-only actions, updates and resets retain explicit recovery.
 A replaced document requires explicit refresh. Initial registration rejection displays the existing authorization instructions.
+Local and SSH one-time links and [collaborator links](../decisions/focus-web-external-access.md#41-collaborator-login-links)
+share `POST /api/auth/bootstrap`. A `#token=` link that changes only the fragment also rebuilds the
+document and clears the fragment.
 The browser or shell handles outer HTTP challenges. Initial transient network and 5xx errors back off while visible.
 Recovery registers identity, reads the target and reconciles evidence. It never resubmits business actions.
 See the [mobile container contract](./focus-mobile.md) for reading continuity.

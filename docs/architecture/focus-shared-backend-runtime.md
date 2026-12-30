@@ -297,7 +297,9 @@ These credentials are never interchangeable:
 - control-plane/service token: local management and instance discovery;
 - backend websocket token: connection to the instance app-server;
 - proxy token: one local websocket launched by `focus` / `fcodex`;
-- Web bootstrap token: one-time exchange for a loopback browser session.
+- `web open` supplies a single-use credential for a loopback browser session.
+- A [Web collaborator credential](../decisions/focus-web-external-access.md#41-collaborator-login-links)
+  supports repeated local logins. Each instance persists the verifier and each session retains its source ID for revocation.
 
 Local token and cross-process lock files must be regular files. Focus opens them
 without following a final symlink and rechecks the opened descriptor against the

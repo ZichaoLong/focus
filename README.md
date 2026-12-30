@@ -102,6 +102,32 @@ Focus Web 只监听本机回环地址（loopback），可通过 SSH 本地转发
 浏览器若通过非回环地址（non-loopback external origin）访问，必须经过已配置的可信 HTTPS 反向代理。
 详见 [Focus Web 自部署外部访问](docs/decisions/focus-web-external-access.zh-CN.md)。
 
+#### 给可信协作者发放 SSH 登录链接
+
+部署者在运行中的实例上为每个人创建独立链接。已有的可信代理和 `web open` 一次性链接仍可使用。
+
+```bash
+focusctl web token create --name alice --ttl 30d
+focusctl web token create --name bob --no-expiry
+focusctl web token list
+```
+
+创建时只显示一次完整链接。请通过安全渠道交给对应的人，并保存在密码管理器中。**持有链接且能连到
+Gateway 的人可以完整操作实例，包括下载服务账户可读的普通文件。** 备注名只方便管理。
+
+假设链接指向 `127.0.0.1:8766`，协作者在自己电脑上建立 SSH 本地转发，再打开收到的链接。
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8766:127.0.0.1:8766 user@host
+```
+
+请用实际的 SSH 账户、部署机和端口替换示例。若本地端口已占用，同时修改 `-L` 的第一个端口和链接中的端口。
+确认隧道已成功连到正确的实例再打开链接。浏览器会清除地址栏中的凭据。会话过期、清除 Cookie 或
+服务重启后，重新打开保存的完整链接即可。若服务使用动态端口，重启后需按新端口调整转发目标。
+
+要收回链接，执行 `focusctl web token revoke <id>`，ID 取自 `list`。命名实例在 `web` 前加
+`--instance <name>`。详见[协作者凭据合同](docs/decisions/focus-web-external-access.zh-CN.md#41-协作者登录链接)。
+
 #### 终端
 
 在终端中开始对话，或继续已有线程：

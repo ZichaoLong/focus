@@ -1193,6 +1193,12 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     if (document.visibilityState === 'hidden') { records?.pause(); rememberForegroundThread(); }
     else if (!parked && !hostPaused) { records?.resume(); resumeVisibleDocument(); }
   }
+  // A saved login URL can differ from the open page only by its fragment.
+  // Browsers then keep the old document and skip the normal startup exchange.
+  function openLoginLink(): void {
+    if (window.location.hash.startsWith('#token=')) reloadDocument();
+  }
+  window.addEventListener?.('hashchange', openLoginLink);
   window.addEventListener?.('online', wakeDocument);
   if (mobileTabs) window.addEventListener?.('focus-host-pause', hostDidPause);
   window.addEventListener?.('focus-host-resume', hostDidResume);
@@ -1289,6 +1295,7 @@ export function useFocusWebClient(api: FocusWebApiPort = new FocusWebApi()) {
     if (window.__focusCanRebuild === canReloadDocument) delete window.__focusCanRebuild;
     clearTimeout(accessReloadTimer);
     clearTimeout(initialRetry);
+    window.removeEventListener?.('hashchange', openLoginLink);
     window.removeEventListener?.('online', wakeDocument);
     window.removeEventListener?.('focus-host-pause', hostDidPause);
     window.removeEventListener?.('focus-host-resume', hostDidResume);

@@ -30,6 +30,7 @@ class WebAuthSession:
     expires_at: float
     absolute_expires_at: float
     audience: WebAuthAudience = LOCAL_WEB_AUTH_AUDIENCE
+    web_token_id: str | None = None
 
     @property
     def mobile_read_scope(self) -> str:
@@ -62,25 +63,14 @@ class WebAuthManager:
 
     def exchange_bootstrap(self, token: str) -> WebAuthSession | None:
         normalized = str(token or "").strip()
-        if not normalized:
+        if not normalized or not normalized.isascii():
             return None
         with self._exchange_lock:
             with self._lock:
                 self._prune_expired_locked()
                 if not secrets.compare_digest(normalized, self._bootstrap_token):
                     return None
-                now = time.time()
-                absolute_expires_at = now + self._session_max_lifetime_seconds
-                session = WebAuthSession(
-                    session_token=secrets.token_urlsafe(32),
-                    csrf_token=secrets.token_urlsafe(24),
-                    expires_at=min(
-                        now + self._session_ttl_seconds,
-                        absolute_expires_at,
-                    ),
-                    absolute_expires_at=absolute_expires_at,
-                    audience=LOCAL_WEB_AUTH_AUDIENCE,
-                )
+                session = self._new_session(time.time(), LOCAL_WEB_AUTH_AUDIENCE)
                 rotated = secrets.token_urlsafe(32)
             # Persist the replacement capability before committing either the
             # in-memory rotation or its authenticated session.  A failed
@@ -92,6 +82,60 @@ class WebAuthManager:
                 self._bootstrap_token = rotated
                 self._sessions[session.session_token] = session
                 return session
+
+    def _new_session(
+        self,
+        now: float,
+        audience: WebAuthAudience,
+        *,
+        web_token_id: str | None = None,
+        token_deadline: float | None = None,
+    ) -> WebAuthSession:
+        deadline = now + self._session_max_lifetime_seconds
+        if token_deadline is not None:
+            deadline = min(deadline, token_deadline)
+        return WebAuthSession(
+            session_token=secrets.token_urlsafe(32),
+            csrf_token=secrets.token_urlsafe(24),
+            expires_at=min(now + self._session_ttl_seconds, deadline),
+            absolute_expires_at=deadline,
+            audience=audience,
+            web_token_id=web_token_id,
+        )
+
+    def issue_web_token_session(
+        self,
+        token_id: str,
+        deadline: float | None,
+        previous_cookie: str,
+    ) -> WebAuthSession | None:
+        with self._lock:
+            self._prune_expired_locked()
+            now = time.time()
+            if deadline is not None and deadline <= now:
+                return None
+            # Opening the saved link in another tab must not evict live tabs.
+            previous = self._sessions.get(previous_cookie)
+            if (
+                previous is not None
+                and previous.web_token_id == token_id
+                and previous.expires_at > now
+            ):
+                return previous
+            session = self._new_session(
+                now, LOCAL_WEB_AUTH_AUDIENCE, web_token_id=token_id, token_deadline=deadline
+            )
+            self._sessions[session.session_token] = session
+            return session
+
+    def revoke_web_token_sessions(self, token_id: str) -> list[str]:
+        with self._lock:
+            affected = [
+                key for key, session in self._sessions.items() if session.web_token_id == token_id
+            ]
+            for key in affected:
+                del self._sessions[key]
+            return affected
 
     def issue_external_session(
         self,
@@ -116,18 +160,7 @@ class WebAuthManager:
             )
             if external_count >= _MAX_EXTERNAL_SESSIONS:
                 return None
-            now = time.time()
-            absolute_expires_at = now + self._session_max_lifetime_seconds
-            session = WebAuthSession(
-                session_token=secrets.token_urlsafe(32),
-                csrf_token=secrets.token_urlsafe(24),
-                expires_at=min(
-                    now + self._session_ttl_seconds,
-                    absolute_expires_at,
-                ),
-                absolute_expires_at=absolute_expires_at,
-                audience=audience,
-            )
+            session = self._new_session(time.time(), audience)
             self._sessions[session.session_token] = session
             return session
 

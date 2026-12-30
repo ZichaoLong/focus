@@ -270,7 +270,15 @@ class ShellCompletionTests(unittest.TestCase):
             3,
         )
 
-        self.assertEqual(action_matches, ["open"])
+        self.assertEqual(action_matches, ["open", "token"])
+        self.assertEqual(
+            complete_words("focusctl", ["focusctl", "web", "token", ""], 3),
+            ["create", "list", "revoke"],
+        )
+        self.assertEqual(
+            complete_words("focusctl", ["focusctl", "web", "token", "create", "--"], 4),
+            ["--name", "--ttl", "--no-expiry", "--help"],
+        )
         self.assertEqual(option_matches, ["--no-browser", "--help"])
 
     def test_focusctl_completes_thread_goal_set_options_and_status(self) -> None:

@@ -40,6 +40,7 @@ from bot.network_contract import (
 )
 from bot.stores.web_gateway_runtime_store import WebGatewayRuntimeStore
 from bot.stores.web_prompt_timing_store import WebPromptTimingStore
+from bot.stores.web_token_store import WebTokenStore
 from bot.data_retention_contract import DEFAULT_RETENTION_DAYS
 from bot.web_runtime.gateway_data_retention import WebGatewayDataRetentionMixin
 from bot.web_runtime.gateway_mobile_distribution import WebGatewayMobileDistributionMixin
@@ -64,6 +65,7 @@ from bot.web_runtime.mutation_recovery import (
 from bot.web_runtime.projection import FocusWebProjection
 from bot.web_runtime.contract import WebRuntimeError
 from bot.web_runtime.update_controller import FocusUpdateError
+from bot.web_runtime.web_tokens import WebTokenController
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +236,9 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
             session_ttl_seconds=config.session_ttl_seconds,
             session_max_lifetime_seconds=config.session_max_lifetime_seconds,
             on_bootstrap_rotated=self._handle_bootstrap_rotated,
+        )
+        self._web_tokens = WebTokenController(
+            WebTokenStore(self._data_dir), self._auth, self._close_revoked_session
         )
         self._request_admission = WebGatewayRequestAdmission(
             auth=self._auth,
@@ -604,17 +609,32 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
             status=404,
         )
 
+    def manage_web_tokens(self, method: str, params: dict) -> dict:
+        """Run on a control worker with service ingress held, never on RuntimeLoop."""
+        loop = self._loop
+        if not self._endpoint or loop is None or not loop.is_running():
+            raise ValueError("目标实例尚未启动 Focus Web Gateway。")
+        operation = self._web_tokens.control(method, params, self._endpoint)
+        return asyncio.run_coroutine_threadsafe(operation, loop).result()
+
+    async def _close_revoked_session(self, session_token: str) -> None:
+        await self._close_session_sockets(
+            session_token, event_type="session_expired",
+            close_message=b"Focus Web session revoked", revoked=True,
+        )
+
     async def _handle_bootstrap(self, request: web.Request) -> web.Response:
         self._request_admission.require_local_audience(request)
         self._request_admission.validate_origin(request, allow_missing=True)
         body = await request_decoder.decode_json_object(request)
-        session = self._auth.exchange_bootstrap(str(body.get("token", "") or ""))
+        previous_session_token = self._request_admission.session_cookie_token(request)
+        token = str(body.get("token", "") or "").strip()
+        session = await self._web_tokens.exchange(token, previous_session_token)
         if session is None:
             raise web.HTTPUnauthorized(
-                text='{"error":{"code":"invalid_bootstrap","message":"Bootstrap token is invalid or already used."}}',
+                text='{"error":{"code":"invalid_bootstrap","message":"This login link is no longer valid."}}',
                 content_type="application/json",
             )
-        previous_session_token = self._request_admission.session_cookie_token(request)
         if previous_session_token and previous_session_token != session.session_token:
             self._auth.revoke(previous_session_token)
             await self._close_session_sockets(
@@ -622,6 +642,7 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
                 event_type="session_expired",
                 close_message=b"Focus Web session replaced", revoked=True,
             )
+        self._require_active_session(session)
         response = web.json_response(
             {
                 "authenticated": True,
@@ -1646,12 +1667,17 @@ class WebGateway(WebGatewaySummaryPdfMixin, WebGatewayMobileDistributionMixin, W
                     ),
                 )
                 return socket
+            # Revocation can retire a socket while client_connected runs.
+            if self._socket_senders.get(socket) is not sender_state:
+                return socket
             await socket.send_json(
                 {
                     "type": require_focus_web_event_type("hello"),
                     **self._projection.coordinates(),
                 }
             )
+            if self._socket_senders.get(socket) is not sender_state:
+                return socket
             sender_state.task = asyncio.create_task(
                 self._run_socket_sender(socket, sender_state)
             )

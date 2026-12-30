@@ -234,7 +234,9 @@ service restart 或 backend replacement 后的 miss 只表示本地证据不可�
 - control-plane/service token：本地管理与 instance discovery；
 - backend websocket token：连接该 instance 的 app-server；
 - proxy token：单次 `focus` / `fcodex` 启动的本地 websocket；
-- Web bootstrap token：一次性换取 loopback browser session。
+- `web open` 的引导凭据只能兑换一次本地浏览器会话。
+- [Web 协作者凭据](../decisions/focus-web-external-access.zh-CN.md#41-协作者登录链接)可以重复换取本地会话。
+  其摘要按实例持久化，每个派生会话记录来源 ID，便于单独吊销。
 
 这些本地 token 与跨进程 lock 文件必须是普通文件；Focus 以 no-follow 方式打开，
 并复核打开 descriptor 与路径的 file identity。发现符号链接、非普通文件或

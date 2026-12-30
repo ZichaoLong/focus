@@ -35,6 +35,7 @@ from bot.runtime_admin.offline_lifecycle import (
     RuntimeAdminOfflineLifecycle,
     RuntimeAdminOfflineLifecyclePorts,
 )
+from bot.runtime_admin.web_tokens import run_web_token
 from bot.service_control_plane import (
     ServiceControlError,
     ServiceControlOutcomeUnknownError,
@@ -1367,6 +1368,8 @@ def main(argv: list[str] | None = None) -> None:
             )
         target = _resolve_target_instance(args.instance)
         data_dir = target.data_dir
+        if args.resource == "web" and args.action == "token":
+            raise SystemExit(run_web_token(args, data_dir))
         if args.resource == "web" and args.action == "open":
             raise SystemExit(_open_web(data_dir, no_browser=bool(args.no_browser)))
         if args.resource == "service" and args.action == "reset-backend":

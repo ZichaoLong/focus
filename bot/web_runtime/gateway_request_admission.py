@@ -199,7 +199,7 @@ class WebGatewayRequestAdmission:
                 if audience.kind == "external"
                 else (
                     '{"error":{"code":"unauthorized",'
-                    '"message":"Run focusctl web open again."}}'
+                    '"message":"Reopen a valid collaborator link or run focusctl web open."}}'
                 )
             )
             raise web.HTTPUnauthorized(

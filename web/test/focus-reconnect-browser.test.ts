@@ -257,3 +257,26 @@ it.each([
     throw new Error(`${error instanceof Error ? error.stack : String(error)}\nErrors: ${JSON.stringify(errors)}\nTargets: ${targets}\nPage: ${(await page.locator('body').innerText()).slice(0, 1500)}`);
   } finally { releaseRecovery(); await page.close(); }
 }, 45_000);
+
+it('reopens a saved login URL in a tab already showing the authentication page', async () => {
+  const page = await browser.newPage({ locale: 'en-US' });
+  const exchanges: unknown[] = [];
+  await page.route('**/api/**', async route => {
+    const bootstrap = new URL(route.request().url()).pathname === '/api/auth/bootstrap';
+    if (bootstrap) exchanges.push(route.request().postDataJSON());
+    await route.fulfill({ status: 401, json: {
+      error: { code: bootstrap ? 'invalid_bootstrap' : 'unauthorized', message: 'Expired' },
+    } });
+  });
+  try {
+    await page.goto(url);
+    await page.locator('.auth-page').waitFor();
+    for (const count of [1, 2]) {
+      await page.evaluate(() => { location.hash = 'token=saved-link'; });
+      await expect.poll(() => exchanges.length, { timeout: 10_000 }).toBe(count);
+      await page.locator('.auth-page').waitFor();
+      expect(new URL(page.url()).hash).toBe('');
+    }
+    expect(exchanges).toEqual([{ token: 'saved-link' }, { token: 'saved-link' }]);
+  } finally { await page.close(); }
+}, 30_000);

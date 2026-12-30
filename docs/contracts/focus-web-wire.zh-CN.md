@@ -723,5 +723,7 @@ required field 与 TypeScript interface 一致、每个 record/enum 被 producti
 可见页面，注册丢失或 Focus session 失效可触发一次整页重建。重建预算跨刷新保存，60 秒内最多一次；
 正在提交、审批锁定、需人工核验的内存操作、更新或重置等不安全状态保留显式恢复入口。
 被替换的页面需要用户显式刷新。首次注册被拒绝时显示现有授权指引；外层 HTTP 挑战交给浏览器或壳。
+本机及 SSH 的一次性链接和[协作者链接](../decisions/focus-web-external-access.zh-CN.md#41-协作者登录链接)
+共用 `POST /api/auth/bootstrap`。打开 `#token=` 链接若只改变当前页面的 fragment，也会整页重建并清除 fragment。
 首次载入的临时网络错误与 5xx 在可见时退避重试。恢复只进行身份注册、原目标读入与证据核验，
 不会重发 prompt、回答、审批、中断或其他业务变更。阅读现场见[移动容器合同](./focus-mobile.zh-CN.md)。

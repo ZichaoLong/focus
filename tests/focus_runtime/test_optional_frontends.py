@@ -15,8 +15,9 @@ from bot.adapters.base import ThreadSummary, ThreadSnapshot
 from bot.binding_identity import format_binding_id
 from bot.constants import GROUP_SHARED_BINDING_OWNER_ID
 from bot.focus_runtime.runtime import FocusRuntime
+from bot.focusctl import main as focusctl
 from bot.runtime_admin.application import RuntimeAdminApplication
-from bot.service_control_plane import control_request
+from bot.service_control_plane import ServiceControlError, control_request
 from bot.service_runtime_lifecycle import (
     ServiceRuntimePhase,
     ServiceRuntimeShutdownError,
@@ -98,6 +99,44 @@ def test_missing_web_flag_starts_web_without_feishu(runtime_factory):
     assert status["web_gateway_url"].startswith("http://127.0.0.1:")
     assert status["operator_status"]["feishu"]["enabled"] is False
     assert not hasattr(runtime, "_feishu_surface")
+
+
+def test_web_token_commands_use_running_instance_control(runtime_factory, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FOCUS_INSTANCE", "token-test")
+    monkeypatch.setenv("FOCUS_ENV_FILE", str(tmp_path / "empty.env"))
+    runtime, _ = runtime_factory(web=True)
+    runtime.start()
+
+    def cli(*command):
+        with pytest.raises(SystemExit) as result:
+            focusctl(["--instance", "token-test", "web", "token", *command])
+        assert result.value.code == 0
+        return capsys.readouterr().out
+
+    issued = cli("create", "--name", "Alice", "--no-expiry")
+    url = issued.strip().splitlines()[-1]
+    assert url.startswith(runtime._web_gateway.endpoint + "/#token=")
+    secret = url.split("#token=")[1]
+    listing = cli("list")
+    assert secret not in listing and "Alice" in listing and "never" in listing
+    token_id = listing.splitlines()[-1].split()[0]
+    assert secret not in str(control_request(runtime.data_dir, "service/status"))
+    assert cli("revoke", token_id).strip() == f"revoked {token_id}"
+    assert "revoked" in cli("list")
+    control_request(runtime.data_dir, "service/prepare-offline-maintenance")
+    with pytest.raises(ServiceControlError):
+        control_request(runtime.data_dir, "web/token/list")
+    control_request(runtime.data_dir, "service/cancel-offline-maintenance")
+
+
+def test_disabled_web_cannot_mint_collaborator_links(runtime_factory):
+    runtime, _ = runtime_factory(web=False)
+    runtime.start()
+    with pytest.raises(ServiceControlError, match="Web Gateway"):
+        control_request(runtime.data_dir, "web/token/create", {
+            "verifier": "0" * 64, "name": "Alice", "ttl_seconds": 3600,
+        })
+    assert not (runtime.data_dir / "web_tokens.json").exists()
 
 
 def test_credentials_do_not_enable_feishu_and_flags_are_strict():

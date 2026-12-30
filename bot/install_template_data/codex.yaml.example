@@ -24,6 +24,7 @@
 
 # Focus Web；缺省/新安装均开启，始终只监听本机 loopback；显式 false 可关闭。
 # 本机/SSH 使用 focusctl web open；外部访问使用 configured trusted HTTPS proxy，不能直接暴露该端口。
+# 可重复登录的协作者链接由 focusctl web token create --name <name> 签发。仅分发给完全信任的人。
 web_enabled: true
 
 # 浏览器标签页使用的部署显示名称；默认值：Focus Web。

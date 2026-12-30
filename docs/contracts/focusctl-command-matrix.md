@@ -396,6 +396,18 @@ See [outbound images](../decisions/feishu-output-images.md) for automatic delive
 | Command | Purpose | Type | Feishu counterpart |
 | --- | --- | --- | --- |
 | `focusctl [--instance <name>] web open [--no-browser]` | Read the running target instance's published loopback Gateway state, print a one-time browser bootstrap URL, and normally open it in the default browser | local UI entry | none; this opens the Web frontend for the selected Focus instance |
+| `focusctl [--instance <name>] web token create --name <label> [--ttl <duration> or --no-expiry]` | Create an independent reusable login link and display its secret once | mutation | none |
+| `focusctl [--instance <name>] web token list` | Show ID, label, status, creation, expiration and last successful exchange | read | none |
+| `focusctl [--instance <name>] web token revoke <id>` | Revoke this credential and disconnect all its sessions. Repeated revocation succeeds | mutation | none |
+
+All three `web token` commands use the authenticated service control channel of a running instance
+with an active Web Gateway. Labels accept 1 to 128 printable characters with no surrounding whitespace.
+Duplicate labels are allowed. Use the complete ID for revocation. `--ttl` accepts a positive integer
+followed by `s`, `m`, `h` or `d` from one second to 36500 days and defaults to `30d`.
+Use `--no-expiry` alone for permanent access. Status is `active`, `expired` or `revoked`.
+For an uncertain creation result check the ID with `list`. Revoke a lost link before issuing a replacement.
+[Collaborator login and revocation](../decisions/focus-web-external-access.md#41-collaborator-login-links)
+leave `web open` behavior unchanged.
 
 Notes:
 
@@ -407,7 +419,7 @@ Notes:
 - `web open` reads only the loopback local endpoint from runtime discovery. It
   does not read, select, print, or open the configured trusted-proxy external
   origin.
-- the local bootstrap credential is carried in the URL fragment, exchanged for
+- the `web open` bootstrap credential is carried in the URL fragment, exchanged for
   a short-lived same-origin browser session, and rotated after use. It cannot
   be consumed through an external audience.
 - the browser session cookie is isolated by canonical Focus instance name.
@@ -552,6 +564,7 @@ Contract:
 | `thread list --scope cwd` | `/threads` | Feishu is a chat workflow entry point; local CLI is just thread discovery |
 | `thread status` | lower-level diagnostics behind `/status`, `/preflight`, `/attach`, `/detach` | local CLI is a thread-scoped debugging surface |
 | `web open` | none | opens the selected instance's loopback Web frontend; it is not a Feishu command or a direct app-server connection |
+| `web token create/list/revoke` | none | manages local and SSH collaborator credentials through the deployment CLI |
 | `migrate from-feishu-codex` | none | local one-shot install/data transfer only; not a runtime command |
 
 ## 6. Boundary

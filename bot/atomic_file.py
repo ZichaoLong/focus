@@ -77,7 +77,7 @@ def ensure_private_token(
     with open_lock_file(lock_path) as lock_file:
         acquire_file_lock(lock_file, blocking=True)
         try:
-            token = _read_existing_token(target)
+            token = read_private_token_file(target)
             if token:
                 ensure_private_file_permissions(target)
                 return token
@@ -90,13 +90,13 @@ def ensure_private_token(
             release_file_lock(lock_file)
 
 
-def _read_existing_token(target: pathlib.Path) -> str:
-    """Read an existing token through a no-follow, identity-checked handle."""
+def read_private_token_file(target: pathlib.Path) -> str | None:
+    """Read a no-follow, identity-checked token file. Only absence returns None."""
 
     try:
         before = target.lstat()
     except FileNotFoundError:
-        return ""
+        return None
     except OSError as exc:
         raise ValueError(f"token path cannot be inspected safely: {target}") from exc
     if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
@@ -106,6 +106,7 @@ def _read_existing_token(target: pathlib.Path) -> str:
         os.O_RDONLY
         | getattr(os, "O_CLOEXEC", 0)
         | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
         | getattr(os, "O_BINARY", 0)
     )
     file_descriptor = -1

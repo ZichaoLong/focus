@@ -2270,6 +2270,11 @@ class FocusRuntime:
 
     def _handle_service_control_request(self, method: str, params: dict[str, Any]) -> Any:
         normalized_method = str(method or "").strip()
+        if normalized_method.startswith("web/token/"):
+            # Socket retirement may need RuntimeLoop for client cleanup.
+            return self._ingress.run_external_transaction(
+                self._web_gateway.manage_web_tokens, normalized_method, params
+            )
         if normalized_method == "data/prune":
             if params:
                 raise ValueError("Data cleanup takes no options.")

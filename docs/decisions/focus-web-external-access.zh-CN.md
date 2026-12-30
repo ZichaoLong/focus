@@ -95,8 +95,31 @@ origin、proof 或 label。运行中 session 失效或 service 重启后，已�
 
 认证失效表面的显式恢复动作必须 reload 整个 document，不能在已完成 identity registration
 的旧 document 内再次调用普通 load。该表面同时诚实说明：external 用户刷新/重开书签；
-local 或 SSH local-forward 用户运行 `focusctl [--instance <name>] web open` 并使用新 URL。
-页面不根据 hostname 猜当前部署模式，也不把 reload 变成 effect replay。
+本机或 SSH 本地转发用户可以重开有效的协作者链接，或运行 `focusctl [--instance <name>] web open`
+使用新的一次性链接。页面不根据 hostname 猜当前部署模式，也不把 reload 变成 effect replay。
+
+### 4.1 协作者登录链接
+
+部署账户通过[实例管理命令](../contracts/focusctl-command-matrix.zh-CN.md#48-web)签发独立凭据。
+所有协作者都属于本实例的完全信任域，拥有相同的 Web 能力，包括[下载服务账户可读的普通文件](../contracts/focus-web-file-download.zh-CN.md)。
+任何持有链接且能连接本地端口的人都能使用它。备注不验证身份。吊销只影响该凭据及其派生会话，
+无法收回已下载的内容，也不影响其他登录途径，包括通过部署账户自行取得新链接的能力。
+
+CLI 生成 32 字节随机秘密，只向已认证的服务控制通道提交 SHA-256 摘要及管理参数。
+`web_tokens.json` 在实例数据目录内以私有权限原子更新，存储摘要、备注、创建时间、到期时间、
+上次成功兑换时间和吊销时间。ID 取自摘要前缀，碰撞时拒绝创建，认证时恒定时间比较完整摘要。
+服务重启或升级保留有效和已吊销的记录。校验或持久化失败时拒绝兑换。明文只随创建结果中的
+`/#token=…` 链接显示一次，不进入运行时发现、列表、服务日志或 Cookie。
+
+用户在本机或 SSH 本地转发上打开保存的链接。浏览器清除 fragment 并经 `POST /api/auth/bootstrap`
+提交凭据。可信代理入口拒绝两种本地凭据。仅改变 fragment 打开链接时也重建页面。
+同一凭据可在多台设备上重复登录，不会轮换 `web open` 的一次性凭据。同一浏览器已有该凭据的有效
+会话时可复用它，不会挤掉其他标签页。浏览器只需保存现有会话 Cookie。普通退出只结束当前会话。
+
+每个派生会话的绝对截止时间取原截止时间和凭据到期时间的较早者。有效期从签发时算起，重复使用
+不延长。Gateway 将兑换及会话签发与吊销串行处理。到期或吊销时拒绝后续登录和关联会话请求，
+主动断开相应 WebSocket，保留已经提交的任务。吊销成功返回前必须持久化并撤销关联会话。
+发生写入异常时可能提前断开会话，需核对状态并重试吊销。
 
 ## 5. 容量、撤销与失败边界
 
@@ -119,7 +142,7 @@ Tunnel 或 proxy 不可用时，external 访问直接失败；Focus runtime 和 
 
 - non-loopback bind 或 Focus-owned direct TLS listener
 - 明文公网 HTTP 或无可验证 TLS 的 external audience
-- device bearer、durable pairing、silent device refresh 或浏览器长期 credential
+- 设备配对、静默刷新或由 Web 应用持久保存长期登录凭据
 - Focus 内建密码/PIN、per-user ACL、administrator role 或用户身份审计
 - source-IP trust、arbitrary forwarded-header trust 或 proxy-vendor 特例
 - app-server、thread、turn、writer、approval 或 interaction authority 的新合同

@@ -347,6 +347,16 @@ binding-local `current_thread_title`，也不会显示 thread preview。
 | 命令 | 作用 | 类型 | 飞书对应 |
 | --- | --- | --- | --- |
 | `focusctl [--instance <name>] web open [--no-browser]` | 读取运行中目标实例发布的 loopback Gateway 状态，输出一次性浏览器引导 URL，并默认用系统浏览器打开 | 本地 UI 入口 | 无；这是所选 Focus 实例的 Web 前端入口 |
+| `focusctl [--instance <name>] web token create --name <label> [--ttl <duration> 或 --no-expiry]` | 创建独立的可重复登录链接，明文只显示一次 | 变更 | 无 |
+| `focusctl [--instance <name>] web token list` | 查看 ID、备注、状态、创建时间、到期时间和最后一次成功兑换时间 | 只读 | 无 |
+| `focusctl [--instance <name>] web token revoke <id>` | 吊销该 ID 的凭据并断开关联的所有会话，重复吊销成功 | 变更 | 无 |
+
+`web token` 三个命令都要求实例正在运行且 Web Gateway 已启动。只有部署侧已认证的服务控制通道
+提供管理操作。名称是 1 到 128 个可打印字符的备注，可重名，首尾不留空格。吊销使用完整 ID。
+`--ttl` 接受正整数加 `s`、`m`、`h` 或 `d`，范围为 1 秒至 36500 天，默认 `30d`。
+`--no-expiry` 与 `--ttl` 互斥。列表状态为 `active`、`expired` 或 `revoked`。创建结果不确定时用
+`list` 核对 ID，遗失链接时先吊销再重新签发。[协作者登录与吊销](../decisions/focus-web-external-access.zh-CN.md#41-协作者登录链接)
+不改变 `web open` 的行为。
 
 说明：
 
@@ -356,7 +366,7 @@ binding-local `current_thread_title`，也不会显示 thread preview。
 - `--no-browser` 只输出 URL，不调用系统浏览器。
 - `web open` 只读取 runtime discovery 中的 loopback local endpoint；它不读取、选择、
   输出或打开 configured trusted-proxy external origin。
-- Local bootstrap credential 放在 URL fragment 中，换取短期同源浏览器 session，
+- `web open` 的一次性凭据放在 URL fragment 中，换取短期同源浏览器 session，
   使用后立即轮换。它不能经 external audience 消费。
 - 浏览器 session cookie 按 canonical Focus instance name 隔离。在同一 loopback
   hostname 的不同端口依次认证多个本地实例，不得让后一实例替换前一实例的已认证
@@ -472,6 +482,7 @@ binding-local `current_thread_title`，也不会显示 thread preview。
 | `thread list --scope cwd` | `/threads` | 飞书是聊天入口；本地只是线程发现面 |
 | `thread status` | `/status`、`/preflight`、`/attach`/`/detach` 的底层诊断 | 本地是 thread-scoped 调试面 |
 | `web open` | 无 | 打开所选实例的 loopback Web 前端；它不是飞书命令，也不是 app-server 直连入口 |
+| `web token create/list/revoke` | 无 | 通过部署侧 CLI 管理实例的本地和 SSH 协作者凭据 |
 | `migrate from-feishu-codex` | 无 | 只做一次性本地安装 / 数据转移，不是运行时命令 |
 
 ## 6. 边界

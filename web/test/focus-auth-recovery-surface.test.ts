@@ -38,12 +38,14 @@ describe('Focus authentication recovery surface', () => {
     expect(enFocus.authTitle).toBe('Focus Web needs to re-authenticate');
     expect(enFocus.authMessage).toContain('trusted proxy');
     expect(enFocus.authMessage).toContain('refresh this page or reopen its bookmark');
+    expect(enFocus.authMessage).toContain('saved collaborator link');
     expect(enFocus.authMessage).toContain('focusctl [--instance <name>] web open');
     expect(enFocus.authMessage).toContain('will not replay');
 
     expect(zhFocus.authTitle).toBe('Focus Web 需要重新认证');
     expect(zhFocus.authMessage).toContain('trusted proxy');
     expect(zhFocus.authMessage).toContain('刷新页面或重新打开书签');
+    expect(zhFocus.authMessage).toContain('协作者链接');
     expect(zhFocus.authMessage).toContain('focusctl [--instance <name>] web open');
     expect(zhFocus.authMessage).toContain('不会自动重放');
   });

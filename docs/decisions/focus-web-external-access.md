@@ -125,10 +125,37 @@ Recovery never replays business operations.
 The authentication-required surface must reload the whole document as its
 explicit recovery action; it must not call ordinary load again inside a stale
 document whose identity registration already completed. The same surface
-honestly directs external users to reload/reopen the bookmark and local or SSH
-local-forward users to run `focusctl [--instance <name>] web open` and use the
-new URL. It neither guesses deployment mode from the hostname nor turns reload
-into effect replay.
+directs external users to refresh or reopen their bookmark. Local and SSH users
+can reopen a valid collaborator link or run `focusctl [--instance <name>] web open`
+for a fresh one-time URL. The page never infers deployment mode from its hostname or replays operations.
+
+### 4.1 Collaborator login links
+
+The deployment account issues independent credentials via the [instance CLI](../contracts/focusctl-command-matrix.md#48-web).
+Everyone admitted has full Web access, including [downloads of regular files readable by the service account](../contracts/focus-web-file-download.md).
+Anyone with the link and access to the loopback port may use it. Labels convey no verified identity.
+Revocation covers the credential and its sessions. Previously downloaded files and other ways to log in,
+including the ability to obtain a new link through the deployment account, remain outside its scope.
+
+The CLI generates a 32-byte random secret and sends only the SHA-256 verifier and management parameters
+over the authenticated service control channel. The instance updates its private `web_tokens.json` atomically.
+It records the verifier, label, creation, expiration, last successful exchange and revocation times.
+The ID uses a verifier prefix. Creation rejects collisions and login compares the entire verifier in constant time.
+Valid and revoked records survive service restarts and upgrades. Validation or persistence errors deny exchange.
+The CLI displays the secret only once in the `/#token=…` link. Discovery, lists, service logs and cookies omit it.
+
+On loopback or an SSH local forward, the browser removes the fragment and sends the credential to
+`POST /api/auth/bootstrap`. The trusted proxy audience rejects both kinds of local credentials.
+Opening a link that changes only the fragment also rebuilds the page. A collaborator can sign in repeatedly
+on multiple devices without rotating the `web open` credential. A browser with a live session from the same
+credential can reuse it without evicting other tabs. Only the session cookie needs to persist in the browser.
+Ordinary logout ends the current session only.
+
+Each derived session ends by the earlier of the usual absolute deadline and the credential deadline.
+Lifetime starts at creation and never slides. The Gateway serializes exchange and session issuance with revocation.
+Expiry and revocation reject future logins and requests under the affected sessions, close their WebSockets
+and preserve tasks already submitted. Successful revocation requires durable storage and invalidation of the
+associated sessions. A failed write can disconnect sessions early. Verify the status and retry revocation.
 
 ## 5. Capacity, revocation, and failure boundary
 
@@ -156,8 +183,7 @@ effect.
 
 - non-loopback binding or a Focus-owned direct TLS listener
 - plaintext public HTTP or an external audience without verifiable TLS
-- device bearers, durable pairing, silent device refresh, or long-lived browser
-  credentials
+- durable device pairing, silent refresh or persistent storage of long-lived credentials by the Web app
 - Focus-native passwords/PINs, per-user ACLs, administrator roles, or user
   identity auditing
 - source-IP trust, arbitrary forwarded-header trust, or proxy-vendor special

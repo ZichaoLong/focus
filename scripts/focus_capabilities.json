@@ -2388,7 +2388,8 @@
           "runner": "pytest",
           "targets": [
             "tests/test_web_auth.py",
-            "tests/test_web_gateway_request_admission.py"
+            "tests/test_web_gateway_request_admission.py",
+            "tests/web_runtime/test_web_tokens.py"
           ]
         }
       ],
@@ -2407,6 +2408,105 @@
         "dependency-direction",
         "source-context",
         "web-wire"
+      ]
+    },
+    "focus-web-collaborator-tokens": {
+      "entry": [
+        {
+          "path": "bot/runtime_admin/cli_inputs.py",
+          "symbol": "build_runtime_admin_parser"
+        },
+        {
+          "path": "bot/focus_runtime/runtime.py",
+          "symbol": "FocusRuntime._handle_service_control_request"
+        },
+        {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._handle_bootstrap"
+        },
+        {
+          "path": "web/src/focus/useFocusWebClient.ts",
+          "symbol": "useFocusWebClient"
+        }
+      ],
+      "owner": [
+        {
+          "path": "bot/runtime_admin/web_tokens.py",
+          "symbol": "run_web_token"
+        },
+        {
+          "path": "bot/web_token_contract.py",
+          "symbol": "web_token_verifier"
+        },
+        {
+          "path": "bot/stores/web_token_store.py",
+          "symbol": "WebTokenStore"
+        },
+        {
+          "path": "bot/web_runtime/web_tokens.py",
+          "symbol": "WebTokenController"
+        },
+        {
+          "path": "bot/web_runtime/auth.py",
+          "symbol": "WebAuthManager"
+        },
+        {
+          "path": "bot/web_runtime/gateway.py",
+          "symbol": "WebGateway._close_session_sockets"
+        }
+      ],
+      "contract": [
+        {
+          "path": "docs/contracts/focusctl-command-matrix.zh-CN.md",
+          "heading": "4.8 `web`"
+        },
+        {
+          "path": "docs/decisions/focus-web-external-access.zh-CN.md",
+          "heading": "4.1 协作者登录链接"
+        },
+        {
+          "path": "docs/architecture/focus-shared-backend-runtime.zh-CN.md",
+          "heading": "8. Credential 边界"
+        }
+      ],
+      "focused-test": [
+        {
+          "runner": "pytest",
+          "targets": [
+            "tests/test_web_token_store.py",
+            "tests/web_runtime/test_web_tokens.py",
+            "tests/runtime_admin/test_web_tokens.py",
+            "tests/focus_runtime/test_optional_frontends.py",
+            "tests/test_shell_completion.py"
+          ]
+        },
+        {
+          "runner": "vitest",
+          "targets": [
+            "web/test/focus-auth-recovery-surface.test.ts",
+            "web/test/focus-reconnect-browser.test.ts"
+          ]
+        }
+      ],
+      "sentinel": [
+        {
+          "runner": "pytest",
+          "targets": [
+            "tests/test_atomic_file.py",
+            "tests/test_web_auth.py",
+            "tests/test_web_gateway_request_admission.py",
+            "tests/test_web_gateway_trusted_proxy.py",
+            "tests/test_web_gateway.py::WebGatewayTests::test_revoked_session_rejects_request_blocked_after_authentication"
+          ]
+        }
+      ],
+      "guard": [
+        "import-cycles",
+        "dependency-direction",
+        "source-context",
+        "web-wire",
+        "web-dependency-direction",
+        "web-typecheck"
       ]
     },
     "focus-web-trusted-proxy-access": {
@@ -3373,6 +3473,7 @@
           "runner": "pytest",
           "targets": [
             "tests/runtime_admin/test_cli_inputs.py",
+            "tests/runtime_admin/test_web_tokens.py",
             "tests/runtime_admin/test_cli_dispatch.py",
             "tests/runtime_admin/test_cli_presentation.py",
             "tests/runtime_admin/test_cli_lifecycle.py",

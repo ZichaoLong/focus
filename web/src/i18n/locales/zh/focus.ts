@@ -160,7 +160,7 @@ export default {
   outerAuthTitle: '请验证入口身份',
   outerAuthMessage: 'HTTPS 入口要求认证。请完成入口登录并重新打开页面。',
   authTitle: 'Focus Web 需要重新认证',
-  authMessage: '若通过 trusted proxy 访问，请刷新页面或重新打开书签；若通过本机或 SSH 本地转发访问，请运行 focusctl [--instance <name>] web open 并使用新 URL。Focus 不会自动重放先前操作。',
+  authMessage: '若通过 trusted proxy 访问，请刷新页面或重新打开书签；若通过本机或 SSH 本地转发访问，可重新打开仍有效的协作者链接。需要新的一次性链接时，请运行 focusctl [--instance <name>] web open 并使用新 URL。Focus 不会自动重放先前操作。',
   loadFailed: 'Focus Web 加载失败',
   detailLoading: '正在加载详情视图…',
   detailLoadFailed: '详情视图加载失败。可关闭面板，或刷新页面以重新获取当前部署的构建产物。',

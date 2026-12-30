@@ -532,9 +532,9 @@ def build_runtime_admin_parser() -> argparse.ArgumentParser:
 
     web_resource = subparsers.add_parser(
         "web",
-        help="打开目标实例的 local/SSH Focus Web 前端。",
+        help="打开 Focus Web 或管理本机和 SSH 协作者的登录凭据。",
         description=(
-            "读取运行中目标实例发布的一次性 loopback URL，并在默认浏览器中打开。\n"
+            "管理运行中实例的协作者凭据，或打开一次性 loopback URL。\n"
             "该入口只用于本机或 SSH local forwarding；configured trusted HTTPS proxy 的"
             "外部用户应直接打开其 HTTPS origin，`web open` 不会输出 external URL。"
         ),
@@ -556,4 +556,18 @@ def build_runtime_admin_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="只输出一次性 URL，不调用系统默认浏览器。",
     )
+    token = web_sub.add_parser(
+        "token",
+        help="管理当前实例可重复使用的协作者登录链接。",
+        description="需要运行中的 Web Gateway。所有协作者均完全受信任。仅在本机或 SSH 本地转发下使用。",
+    )
+    tokens = token.add_subparsers(dest="token_action", required=True, metavar="command")
+    create = tokens.add_parser("create", help="签发独立登录链接，明文只显示一次。")
+    create.add_argument("--name", required=True, help="管理备注，不作为登录身份。")
+    lifetime = create.add_mutually_exclusive_group()
+    lifetime.add_argument("--ttl", help="有效期，如 30d（默认）、8h、15m 或 60s。")
+    lifetime.add_argument("--no-expiry", action="store_true", help="永久有效，直到主动吊销。")
+    tokens.add_parser("list", help="列出凭据状态和最后一次登录时间。")
+    revoke = tokens.add_parser("revoke", help="吊销指定凭据并断开关联的全部登录会话。")
+    revoke.add_argument("id", help="web token list 显示的完整 ID。")
     return parser

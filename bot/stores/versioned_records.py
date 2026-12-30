@@ -47,10 +47,24 @@ def read_versioned_records(
     try:
         if not state_path.exists():
             return {}
-        raw = json.loads(
-            state_path.read_text(encoding="utf-8"),
-            object_pairs_hook=_reject_duplicate_object_keys,
-        )
+        text = state_path.read_text(encoding="utf-8")
+    except Exception as exc:
+        raise VersionedRecordsUnavailable(state_path, "invalid or unreadable JSON") from exc
+    return decode_versioned_records(
+        state_path, text, schema_version=schema_version, accept_unversioned=accept_unversioned
+    )
+
+
+def decode_versioned_records(
+    state_path: pathlib.Path,
+    text: str,
+    *,
+    schema_version: int,
+    accept_unversioned: bool = False,
+) -> dict[str, object]:
+    """Validate the same envelope for stores requiring a specialized file reader."""
+    try:
+        raw = json.loads(text, object_pairs_hook=_reject_duplicate_object_keys)
     except _DuplicateJsonKey as exc:
         raise VersionedRecordsUnavailable(state_path, "duplicate JSON key") from exc
     except Exception as exc:

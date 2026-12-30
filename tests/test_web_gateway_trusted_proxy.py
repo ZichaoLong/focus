@@ -19,6 +19,7 @@ from yarl import URL
 from bot.stores.web_gateway_runtime_store import WebGatewayRuntimeStore
 from bot.web_runtime.gateway import WebGateway, WebGatewayConfig, WebGatewayPorts
 from bot.web_runtime.projection import FocusWebProjection
+from bot.web_token_contract import new_web_token, web_token_verifier
 
 
 class WebGatewayTrustedProxyTests(unittest.IsolatedAsyncioTestCase):
@@ -676,6 +677,31 @@ class WebGatewayTrustedProxyTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(first_socket.closed)
         finally:
             await first_socket.close()
+
+    async def test_reusable_link_only_redeems_on_local_forward_and_does_not_replace_proxy(self):
+        token = new_web_token()
+        created = await asyncio.to_thread(self.gateway.manage_web_tokens, "web/token/create", {
+            "name": "Alice", "verifier": web_token_verifier(token), "ttl_seconds": 3600,
+        })
+        document, external_cookie, _ = await self._register_external()
+        async with self.session.post(
+            f"{self.endpoint}/api/auth/bootstrap", json={"token": token},
+            headers=self._external_headers(),
+        ) as response:
+            self.assertEqual(response.status, 403)
+        local = "127.0.0.1:55372"
+        _, cookie = await self._authenticate_local(
+            bootstrap_token=token, host=local, origin=f"http://{local}"
+        )
+        await self._register_local(cookie, host=local, origin=f"http://{local}")
+        await asyncio.to_thread(self.gateway.manage_web_tokens, "web/token/revoke", {
+            "id": created["token"]["id"],
+        })
+        self.assertIsNone(self.gateway._auth.authenticate(cookie))
+        headers = self._external_headers(session_token=external_cookie)
+        headers.update(self._document_headers(document, session_token=external_cookie))
+        async with self.session.get(f"{self.endpoint}/api/meta", headers=headers) as response:
+            self.assertEqual(response.status, 200)
 
     async def test_local_ssh_forward_port_remap_remains_valid(self) -> None:
         gateway_port = int(URL(self.endpoint).port or 0)

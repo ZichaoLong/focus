@@ -160,7 +160,7 @@ export default {
   outerAuthTitle: 'Sign in to this entry',
   outerAuthMessage: 'The HTTPS entry requires authentication. Complete the entry login and reopen the page.',
   authTitle: 'Focus Web needs to re-authenticate',
-  authMessage: 'If you use a trusted proxy, refresh this page or reopen its bookmark. For local access or an SSH local forward, run focusctl [--instance <name>] web open and use the new URL. Focus will not replay any earlier operation automatically.',
+  authMessage: 'If you use a trusted proxy, refresh this page or reopen its bookmark. For local access or an SSH local forward, reopen your saved collaborator link while it is valid. For a new one-time link, run focusctl [--instance <name>] web open and use the new URL. Focus will not replay any earlier operation automatically.',
   loadFailed: 'Focus Web could not load',
   detailLoading: 'Loading detail view…',
   detailLoadFailed: 'This detail view could not be loaded. Close the panel, or refresh the page to fetch the current deployment assets.',

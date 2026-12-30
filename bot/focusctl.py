@@ -46,7 +46,7 @@ FOCUSCTL_RESOURCE_SPECS: tuple[FocusctlResourceSpec, ...] = (
     FocusctlResourceSpec("prompt", "runtime", "向既有 binding 合成提交 prompt"),
     FocusctlResourceSpec("thread", "runtime", "查看或管理 Codex thread"),
     FocusctlResourceSpec("image", "runtime", "向 thread attached bindings 发送本地图片"),
-    FocusctlResourceSpec("web", "runtime", "打开目标实例的 Focus Web 前端"),
+    FocusctlResourceSpec("web", "runtime", "打开 Focus Web 或管理协作者凭据"),
     FocusctlResourceSpec("skill", "manage", "查看、安装、更新或卸载飞书工作区 skills"),
     FocusctlResourceSpec("migrate", "manage", "一次性迁移旧 feishu-codex 本地安装"),
     FocusctlResourceSpec("uninstall", "manage", "移除程序安装面并保留配置与数据"),
