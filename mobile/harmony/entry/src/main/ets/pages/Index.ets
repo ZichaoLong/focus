@@ -22,6 +22,8 @@ struct Index {
   @State private pageLimit: number = 2;
   @StorageLink('focusMemoryWarning') @Watch('releaseInactive') private memoryWarning: number = 0;
   @State private sites: Site[] = [];
+  @State private orderDraft: Site[] = [];
+  @State private savingOrder: boolean = false;
   @State private records: boolean = false;
   private readerControls: ReaderControls = new ReaderControls();
   @State private updating: boolean = false;
@@ -96,6 +98,7 @@ struct Index {
   onBackPress(): boolean {
     if (this.records) { this.readerControls.back(); return true; }
     if (this.updating) { this.updating = false; return true; }
+    if (this.orderDraft.length) { this.cancelOrder(); return true; }
     if (this.drawerOpen) {
       this.drawerOpen = false;
       if (this.drawerExitDeadline > systemDateTime.getUptime(systemDateTime.TimeType.STARTUP)) this.leaveToSystem();
@@ -147,8 +150,10 @@ struct Index {
       const retained = this.tabs.find((tab: InstanceTab) => tab.site.id === site.id);
       if (retained) retained.site.name = site.name;
       if (old && old.origin !== origin) await forgetSite(this.ctx(), old);
-      const next = this.sites.filter((s: Site) => s.id !== this.editingId);
-      next.push(site);
+      const next = this.sites.slice();
+      const index = next.findIndex((s: Site) => s.id === this.editingId);
+      if (index < 0) next.push(site);
+      else next[index] = site;
       await this.persist(next); this.editing = false;
     } catch (err) { this.message = (err as Error).message; }
   }
@@ -158,6 +163,68 @@ struct Index {
     prefs.putSync('sites', JSON.stringify(sites));
     await prefs.flush();
     this.sites = sites;
+  }
+
+  private beginOrder(): void {
+    this.managing = ''; this.authSite = ''; this.authLink = ''; this.message = '';
+    this.orderDraft = this.sites.slice();
+  }
+
+  private moveEntry(from: number, to: number): void {
+    const next = this.orderDraft.slice();
+    if (this.savingOrder || from === to || from < 0 || from >= next.length || to < 0 || to >= next.length) return;
+    const moved = next.splice(from, 1)[0];
+    next.splice(to, 0, moved);
+    this.orderDraft = next;
+  }
+
+  private cancelOrder(): void {
+    if (this.savingOrder) return;
+    this.orderDraft = []; this.message = '';
+  }
+
+  private async saveOrder(): Promise<void> {
+    if (this.savingOrder || !this.orderDraft.length) return;
+    this.savingOrder = true;
+    try {
+      await this.persist(this.orderDraft.slice());
+      this.orderDraft = []; this.message = '';
+    } catch (err) {
+      this.message = '顺序保存失败，请重试。';
+      sitePrefs(this.ctx()).putSync('sites', JSON.stringify(this.sites));
+    } finally { this.savingOrder = false; }
+  }
+
+  @Builder
+  orderEditor() {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Text('调整顺序').fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
+        Button('取消').buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => this.cancelOrder())
+        Button('完成').onClick(() => this.saveOrder())
+      }.width('100%')
+      Text('长按左侧手柄，拖动调整实例位置。').fontSize(14)
+        .fontColor($r('sys.color.ohos_id_color_text_secondary'))
+      if (this.message) { Text(this.message).fontColor('#a83b26') }
+      List({ space: 8 }) {
+        ForEach(this.orderDraft, (site: Site) => {
+          ListItem() {
+            Row() {
+              Text('☰').fontSize(22).width(48).height(48).textAlign(TextAlign.Center)
+                .accessibilityText('移动 ' + site.name)
+              Column({ space: 4 }) {
+                if (site.id === this.returnId) { Text('当前实例').fontSize(12).fontColor($r('sys.color.ohos_id_color_emphasize')) }
+                Text(site.name).fontSize(18).fontWeight(FontWeight.Medium)
+                Text(site.origin).fontSize(14).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .fontColor($r('sys.color.ohos_id_color_text_secondary'))
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            }.width('100%').padding(12).borderRadius(16)
+              .backgroundColor($r('sys.color.ohos_id_color_list_card_bg'))
+          }
+        }, (site: Site) => site.id).onMove((from: number, to: number) => this.moveEntry(from, to))
+      }.width('100%').layoutWeight(1)
+    }.width('100%').height('100%').padding(16).alignItems(HorizontalAlign.Start)
+      .enabled(!this.savingOrder).backgroundColor($r('sys.color.ohos_id_color_background'))
   }
 
   private remove(site: Site): void {
@@ -206,6 +273,12 @@ struct Index {
           if (this.sites.length) { Button('本机离线记录').onClick(()=>this.records=true)
             Button('服务端更新').buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => this.updating = true) }
           if (!this.sites.length) { Text('添加 Focus 的访问地址以开始使用。').fontSize(15) }
+          if (this.sites.length > 1) {
+            Row() {
+              Text(this.sites.length + ' 个实例').fontSize(14).layoutWeight(1)
+              Button('调整顺序').buttonStyle(ButtonStyleMode.TEXTUAL).onClick(() => this.beginOrder())
+            }.width('100%')
+          }
           ForEach(this.sites, (site: Site) => {
             Column({ space: 8 }) {
               Row() {
@@ -309,7 +382,8 @@ struct Index {
       } else if (!this.activeId && this.updating) {
         ServerUpdates({sites:this.sites, close:() => this.updating = false,
           open:(site: Site) => { this.updating = false; this.open(site); }})
-      } else if (!this.activeId) { this.manager() }
+      } else if (!this.activeId && this.orderDraft.length) { this.orderEditor() }
+      else if (!this.activeId) { this.manager() }
       if (this.activeId && this.drawerOpen) { this.drawer() }
     }.width('100%').height('100%')
   }

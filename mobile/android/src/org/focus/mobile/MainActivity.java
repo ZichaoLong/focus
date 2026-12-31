@@ -7,6 +7,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.widget.*;
 import org.json.*;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.io.File;
 
@@ -18,6 +19,7 @@ public final class MainActivity extends Activity {
     private String returnInstance = "";
     private ManagerStyle ui;
     private SshEditor sshEditor;
+    private InstanceOrder ordering;
 
     @Override public void onCreate(Bundle state) {
         ui = new ManagerStyle(this);
@@ -28,7 +30,9 @@ public final class MainActivity extends Activity {
         pages = new PageSlots(this, prefs);
         try { sites = new JSONArray(prefs.getString("list", "[]")); }
         catch (JSONException e) { throw new IllegalStateException(e); }
-        render();
+        ArrayList<String> draft = state == null ? null : state.getStringArrayList("ordering");
+        if (draft != null && sites.length() > 1) adjustOrder(draft);
+        else render();
     }
 
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); }
@@ -73,6 +77,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (ordering != null) { render(); return; }
         JSONObject site = returnSite();
         if (site != null) open(site, ""); else moveTaskToBack(true);
     }
@@ -80,9 +85,24 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("return-instance", returnInstance);
+        if (ordering != null) state.putStringArrayList("ordering", ordering.ids());
+    }
+
+    private void adjustOrder(ArrayList<String> draft) {
+        ordering = new InstanceOrder(ui, sites, returnInstance, draft, this::render, next -> {
+            if (!prefs.edit().putString("list", next.toString()).commit()) {
+                // A failed disk write can still change SharedPreferences in memory.
+                prefs.edit().putString("list", sites.toString()).apply();
+                Views.message(this, "顺序保存失败，请重试。");
+                return;
+            }
+            sites = next;
+            render();
+        });
     }
 
     private void render() {
+        ordering = null;
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = Views.column(this);
         ui.pad(list, 20, 20); scroll.setBackgroundColor(ui.canvas);
@@ -105,6 +125,14 @@ public final class MainActivity extends Activity {
             }
         }
         if (sites.length() == 0) list.addView(ui.text("添加 Focus 的访问地址以开始使用。", 15, ui.muted, false));
+        if (sites.length() > 1) {
+            LinearLayout actions = new LinearLayout(this);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            actions.addView(ui.text(sites.length() + " 个实例", 14, ui.muted, true), new LinearLayout.LayoutParams(0, -2, 1));
+            actions.addView(ui.button("调整顺序", false, () -> adjustOrder(null)));
+            list.addView(actions);
+            ui.gap(list, 8);
+        }
         for (int i = 0; i < sites.length(); i++) {
             final int index = i;
             JSONObject site = sites.optJSONObject(i);

@@ -4722,6 +4722,9 @@
           "path": "mobile/android/src/org/focus/mobile/InstanceDrawer.java"
         },
         {
+          "path": "mobile/android/src/org/focus/mobile/InstanceOrder.java"
+        },
+        {
           "path": "mobile/android/src/org/focus/mobile/ExternalPageActivity.java"
         },
         {
@@ -4735,6 +4738,10 @@
         {
           "path": "docs/contracts/focus-mobile.zh-CN.md",
           "heading": "宿主协议 v1"
+        },
+        {
+          "path": "docs/contracts/focus-mobile.zh-CN.md",
+          "heading": "实例抽屉和 Android 分发"
         },
         {
           "path": "docs/contracts/focus-web-file-download.zh-CN.md",
@@ -4767,6 +4774,13 @@
         "android-build",
         "harmony-build",
         "android-navigation-emulator",
+        {
+          "path": "mobile/README.md",
+          "heading": "Android 实例排序验收"
+        },
+        {
+          "path": "mobile/tests/android_order_smoke.py"
+        },
         {
           "path": "mobile/README.md",
           "heading": "系统返回真机验收"

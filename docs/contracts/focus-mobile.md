@@ -52,6 +52,8 @@ Guest URLs only open in the separate browsing context. The protocol accepts no a
 
 ## Instance drawer and Android distribution
 
+The manager and drawer share the order saved on the device. With two or more instances, users can reorder entries. Done saves the order. Cancel or system Back discards the changes. New entries go last, edits keep their position, and deletion preserves the relative order of the remaining entries. Reordering moves whole entries and preserves instance IDs, credentials, the current selection, drafts, offline records and page retention policy. Visiting an instance leaves the list order unchanged.
+
 Return to conversation and system Back in the manager select the originating instance again. Renaming preserves its retained document. Deleting or replacing its origin leaves the instance list available.
 
 A host offering `drawer` accepts a light/dark hint with `instances` and overlays its local registry. Opening, dismissing or selecting the current entry leaves the document active. Selecting a different instance parks it with acknowledgement. Normal and reading headers expose their own trigger. The Web receives the selected name only. The native Switch instance action opens the same drawer.
